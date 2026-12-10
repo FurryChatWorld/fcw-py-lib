@@ -1,6 +1,6 @@
 import pytest
 
-from fcw_py_pip.validators import AccountVerification, Desensitization, Tools, coerce_hex_bytes
+from fcw_py_lib.validators import AccountVerification, Desensitization, Tools, coerce_hex_bytes
 
 
 def test_account_verification():

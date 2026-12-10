@@ -1,6 +1,6 @@
 import httpx
 
-from fcw_py_pip.http import Requested
+from fcw_py_lib.http import Requested
 
 
 def test_parse_response_success():

@@ -1,4 +1,4 @@
-from fcw_py_pip.msgpack_codec import BYTES_MARKER, custom_pack_b, custom_unpack_b, pack_bytes
+from fcw_py_lib.msgpack_codec import BYTES_MARKER, custom_pack_b, custom_unpack_b, pack_bytes
 
 
 def test_pack_bytes_as_hex():

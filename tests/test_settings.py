@@ -1,4 +1,4 @@
-from fcw_py_pip import settings
+from fcw_py_lib import settings
 
 
 def test_docs_enabled():

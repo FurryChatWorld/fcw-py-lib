@@ -2,7 +2,7 @@ import ipaddress
 
 import pytest
 
-from fcw_py_pip import middleware as mw
+from fcw_py_lib import middleware as mw
 
 
 def _scope(peer: str, headers: dict | None = None) -> dict:

@@ -3,7 +3,7 @@ from typing import Any, Optional, Tuple
 
 import httpx
 
-logger = logging.getLogger("fcw_py_pip.http")
+logger = logging.getLogger("fcw_py_lib.http")
 
 
 class Requested:

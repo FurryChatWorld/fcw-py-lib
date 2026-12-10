@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from fcw_py_pip.api_response import ApiResponse
+from fcw_py_lib.api_response import ApiResponse
 
 
 def test_success_response():

@@ -1,4 +1,4 @@
-from fcw_py_pip.database import config
+from fcw_py_lib.database import config
 
 
 def test_make_url_supports_host_key(monkeypatch):

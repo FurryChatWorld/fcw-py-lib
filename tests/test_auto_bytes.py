@@ -1,7 +1,7 @@
 from starlette.requests import Request
 
-from fcw_py_pip.api_response import ApiResponse
-from fcw_py_pip.auto_bytes import auto_bytes_response, walk_bytes
+from fcw_py_lib.api_response import ApiResponse
+from fcw_py_lib.auto_bytes import auto_bytes_response, walk_bytes
 
 
 def _request(accept: str) -> Request:

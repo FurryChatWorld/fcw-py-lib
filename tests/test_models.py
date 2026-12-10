@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from fcw_py_pip.models import AccessModel, ApiErrorResponse, Envelope, SsoTokenData
+from fcw_py_lib.models import AccessModel, ApiErrorResponse, Envelope, SsoTokenData
 
 
 def test_access_model_accepts_expired_none():

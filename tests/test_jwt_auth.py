@@ -2,7 +2,7 @@ import time
 
 from jose import jwt
 
-from fcw_py_pip.jwt_auth import ALGORITHM, JWTAuth
+from fcw_py_lib.jwt_auth import ALGORITHM, JWTAuth
 
 SECRET = "test-secret"
 
