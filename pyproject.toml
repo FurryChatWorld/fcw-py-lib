@@ -1,0 +1,70 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fcw-py-pip"
+version = "0.1.0"
+description = "Reusable FastAPI backend components for FCW projects"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "FurryChatWorld" }]
+classifiers = [
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "fastapi>=0.104.0",
+    "pydantic>=2.5.0",
+    "loguru",
+    "python-dotenv>=1.0.0",
+    "msgpack>=1.1.0",
+    "bleach>=6.0.0",
+    "markdown>=3.4.0",
+]
+
+[project.optional-dependencies]
+http = ["httpx>=0.28.1"]
+auth = [
+    "python-jose[cryptography]>=3.3.0",
+    "passlib[bcrypt]>=1.7.4",
+    "bcrypt==3.2.0",
+]
+db = [
+    "sqlalchemy>=2.0.0",
+    "advanced-alchemy>=1.11.0",
+    "pymysql",
+]
+all = [
+    "httpx>=0.28.1",
+    "python-jose[cryptography]>=3.3.0",
+    "passlib[bcrypt]>=1.7.4",
+    "bcrypt==3.2.0",
+    "sqlalchemy>=2.0.0",
+    "advanced-alchemy>=1.11.0",
+    "pymysql",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "httpx>=0.28.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fcw_py_pip"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

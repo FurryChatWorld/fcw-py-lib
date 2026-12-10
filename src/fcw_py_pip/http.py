@@ -1,0 +1,199 @@
+import logging
+from typing import Any, Optional, Tuple
+
+import httpx
+
+logger = logging.getLogger("fcw_py_pip.http")
+
+
+class Requested:
+    """httpx 异步/同步请求封装，统一返回解析后的 JSON 或错误结构。"""
+
+    @staticmethod
+    async def post(
+        url: str,
+        *,
+        json: Any = None,
+        data: Optional[dict] = None,
+        files: Optional[dict] = None,
+        params: Optional[dict] = None,
+        headers: Optional[dict] = None,
+        cookies: Optional[dict] = None,
+        timeout: float = 30.0,
+        follow_redirects: bool = False,
+        verify: bool = True,
+        proxy: Optional[str] = None,
+    ):
+        if json is not None and data is not None:
+            raise ValueError("`json` and `data` can not be both provided")
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout,
+                follow_redirects=follow_redirects,
+                verify=verify,
+                proxy=proxy,
+            ) as client:
+                response = await client.post(
+                    url,
+                    json=json,
+                    data=data,
+                    files=files,
+                    params=params,
+                    headers=headers,
+                    cookies=cookies,
+                )
+        except httpx.TimeoutException:
+            logger.exception("POST request timed out: %s", url)
+            return {"status_code": 504, "message": "Request timed out"}
+        except httpx.HTTPError as exc:
+            logger.exception("POST request failed: %s error=%s", url, exc)
+            return {"status_code": 502, "message": f"Request failed: {exc}"}
+
+        return Requested._parse_response(response)
+
+    @staticmethod
+    async def get(
+        url: str,
+        *,
+        params: Optional[dict] = None,
+        headers: Optional[dict] = None,
+        cookies: Optional[dict] = None,
+        timeout: float = 30.0,
+        follow_redirects: bool = False,
+        verify: bool = True,
+        proxy: Optional[str] = None,
+    ):
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout,
+                follow_redirects=follow_redirects,
+                verify=verify,
+                proxy=proxy,
+            ) as client:
+                response = await client.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    cookies=cookies,
+                )
+        except httpx.TimeoutException:
+            logger.exception("GET request timed out: %s", url)
+            return {"status_code": 504, "message": "Request timed out"}
+        except httpx.HTTPError as exc:
+            logger.exception("GET request failed: %s error=%s", url, exc)
+            return {"status_code": 502, "message": f"Request failed: {exc}"}
+
+        return Requested._parse_response(response)
+
+    @staticmethod
+    async def get_redirect(
+        url: str,
+        *,
+        params: Optional[dict] = None,
+        headers: Optional[dict] = None,
+        timeout: float = 30.0,
+        verify: bool = True,
+        proxy: Optional[str] = None,
+    ) -> httpx.Response:
+        """发起不跟随重定向的 GET 请求，返回原始响应（用于 OIDC 授权端点）。"""
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            follow_redirects=False,
+            verify=verify,
+            proxy=proxy,
+        ) as client:
+            return await client.get(url, params=params, headers=headers)
+
+    @staticmethod
+    async def post_form(
+        url: str,
+        *,
+        data: Optional[dict] = None,
+        headers: Optional[dict] = None,
+        cookies: Optional[dict] = None,
+        auth: Optional[Tuple[str, str]] = None,
+        timeout: float = 30.0,
+        verify: bool = True,
+        proxy: Optional[str] = None,
+    ):
+        """表单请求（OAuth2/OIDC 标准端点）。"""
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            follow_redirects=False,
+            verify=verify,
+            proxy=proxy,
+        ) as client:
+            response = await client.post(
+                url,
+                data=data,
+                headers=headers,
+                cookies=cookies,
+                auth=auth,
+            )
+
+        if response.is_success:
+            try:
+                return response.json()
+            except (ValueError, TypeError):
+                return {}
+
+        return Requested._form_error(response)
+
+    @staticmethod
+    def post_form_sync(
+        url: str,
+        *,
+        data: Optional[dict] = None,
+        auth: Optional[Tuple[str, str]] = None,
+        timeout: float = 5.0,
+    ):
+        """同步表单请求（用于同步鉴权链路，如 token introspection）。"""
+        with httpx.Client() as client:
+            response = client.post(url, data=data, auth=auth, timeout=timeout)
+
+        if response.is_success:
+            try:
+                return response.json()
+            except (ValueError, TypeError):
+                return {}
+
+        return Requested._form_error(response)
+
+    @staticmethod
+    def _form_error(response: httpx.Response) -> dict:
+        """解析 OAuth2/OIDC 错误响应（RFC 6749 error / error_description）。"""
+        try:
+            body = response.json()
+        except (ValueError, TypeError):
+            body = {}
+
+        return {
+            "status_code": response.status_code,
+            "error": body.get("error") if isinstance(body, dict) else None,
+            "message": (body.get("error_description") or body.get("message") or response.text)
+            if isinstance(body, dict)
+            else response.text,
+        }
+
+    @staticmethod
+    def _parse_response(response: httpx.Response):
+        """统一解析响应：成功返回解析后的 JSON，失败返回结构化的错误信息。"""
+        try:
+            body = response.json()
+        except (ValueError, TypeError):
+            body = response.text
+
+        if response.is_success:
+            return body
+
+        message = body.get("message") if isinstance(body, dict) else None
+        if not message and isinstance(body, str):
+            message = body
+        return {
+            "status_code": response.status_code,
+            "message": message or "Request failed",
+        }
+
+
+__all__ = ["Requested"]

@@ -1,0 +1,117 @@
+# fcw-py-pip
+
+FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack 编解码、日志、限流、数据库连接、校验工具等能力。
+
+- 仓库：<https://github.com/FurryChatWorld/fcw-py-pip>
+- 包名：`fcw-py-pip`
+- import 名：`fcw_py_pip`
+- 版本：`0.1.0`
+
+## 安装
+
+```bash
+# 基础能力
+pip install fcw-py-pip
+
+# 按需安装可选依赖
+pip install "fcw-py-pip[http]"
+pip install "fcw-py-pip[auth]"
+pip install "fcw-py-pip[db]"
+pip install "fcw-py-pip[all]"
+```
+
+## 包含模块
+
+| 包内路径 | 原 `lib/` 文件 | 用途 |
+|---|---|---|
+| `fcw_py_pip.api_response` | `apiResponse.py` | 统一响应包 `ApiResponse` |
+| `fcw_py_pip.deps` | `deps.py` | `is_msgpack` 请求判断 |
+| `fcw_py_pip.msgpack_codec` | `msgpack_codec.py` | MessagePack / bytes 编解码 |
+| `fcw_py_pip.auto_bytes` | `auto_bytes.py` | `@auto_bytes_response`、`HexBytes` |
+| `fcw_py_pip.context` | `context.py` | trace_id 上下文与 loguru 配置 |
+| `fcw_py_pip.exception_handlers` | `exception_handlers.py` | 422 / HTTPException 统一处理 |
+| `fcw_py_pip.http` | `requests.py` | httpx 异步/同步请求封装 |
+| `fcw_py_pip.jwt_auth` | `jwtAuth.py` | JWT 校验 |
+| `fcw_py_pip.validators` | `validators.py` | 账号、密码、脱敏、Markdown、hex 工具 |
+| `fcw_py_pip.middleware` | `middleware.py` | 限流、可信代理 IP、数据库 session 中间件 |
+| `fcw_py_pip.models` | `models.py`（通用部分） | 通用请求/响应/SSO 模型 |
+| `fcw_py_pip.api_doc_responses` | `api/_doc_responses.py` | OpenAPI 错误响应文档块 |
+| `fcw_py_pip.settings` | `loadenv.py` | 环境变量读取（保持原变量名） |
+| `fcw_py_pip.database.base` | `database/_base.py` | ORM Base |
+| `fcw_py_pip.database.config` | `database/_config.py` | MySQL 读写分离、session、建表 |
+| `fcw_py_pip.database` | `database/__init__.py` | 数据库公共导出 |
+
+## 使用示例
+
+```python
+from fcw_py_pip.api_response import ApiResponse
+from fcw_py_pip.middleware import RateLimitMiddleware, DatabaseSessionMiddleware
+from fcw_py_pip.database import Base, create_tables, get_session
+from fcw_py_pip.context import setup_logger
+from fcw_py_pip.exception_handlers import (
+    http_exception_handler,
+    validation_exception_handler,
+)
+```
+
+启动时初始化日志、注册异常处理：
+
+```python
+setup_logger()
+
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_middleware(DatabaseSessionMiddleware)
+app.add_middleware(RateLimitMiddleware)
+```
+
+需要数据库时：
+
+```python
+app.add_event_handler("startup", create_tables)
+```
+
+## 环境变量
+
+环境变量名称与原 `lib/loadenv.py` 保持一致，现有项目可以平滑迁移：
+
+- 状态：`ENVIRONMENT`
+- 数据库：`SQL_USERNAME`、`SQL_PASSWORD`、`SQL_DATABASE`、`SQL_ENGINE`、`DBPOOL`
+- 限流：`RATE_LIMIT_WINDOW`、`RATE_LIMIT_MAX`、`TRUSTED_PROXIES`
+- 日志：`LOG_ADDRESS`
+- 邮件：`EMAIL_DOMAIN`
+- CORS：`ALLOW_ORIGINS`
+- Cookie：`COOKIE_PREFIX`、`ROOT_DOMAIN`、`COOKIE_SECURE`
+- SSO/OIDC：`SSO_URL`、`REDIRECT_URL`、`CALLBACK_URL`、`OIDC_ISSUER`、`OIDC_SCOPE`、`OIDC_INTROSPECT_CACHE_TTL`
+- 管理：`ADMIN_PERMISSION_LIST`
+- COS：`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`、`COS_URL` 等
+
+`fcw_py_pip.settings` 不会在导入时强制校验，建议在应用启动阶段调用：
+
+```python
+from fcw_py_pip.settings import check_env_vars, docs_enabled
+
+check_env_vars()  # 旧项目默认校验；不需要 COS 时传 require_cos=False
+```
+
+## 与 `lib/` 的迁移对应关系
+
+```python
+# 旧
+from lib.apiResponse import ApiResponse
+from lib.loadenv import DBPOOL
+from lib.database._config import get_session
+
+# 新
+from fcw_py_pip.api_response import ApiResponse
+from fcw_py_pip.settings import DBPOOL
+from fcw_py_pip.database.config import get_session
+```
+
+## 开发
+
+```bash
+uv sync --all-extras
+uv run pytest
+uv build
+```
