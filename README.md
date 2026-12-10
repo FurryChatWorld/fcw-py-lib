@@ -5,7 +5,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.1.0`
+- 版本：`0.2.0`
+
+## 版本说明
+
+- **v0.1.0**：核心能力（统一响应、MessagePack、日志、异常处理、HTTP 封装、校验工具、限流、数据库连接、通用模型）。
+- **v0.2.0**：新增认证服务与路由：本地 JWT 校验、标准 OIDC 客户端、SSO 登录/回调/刷新/登出，以及对应的 `access`、`oidc_state` 数据表。
+
 
 ## 安装
 
@@ -15,7 +21,7 @@ pip install fcw-py-lib
 
 # 按需安装可选依赖
 pip install "fcw-py-lib[http]"
-pip install "fcw-py-lib[auth]"
+pip install "fcw-py-lib[auth]"   # 认证服务，自动包含 http + db
 pip install "fcw-py-lib[db]"
 pip install "fcw-py-lib[all]"
 ```
@@ -37,8 +43,14 @@ pip install "fcw-py-lib[all]"
 | `fcw_py_lib.models` | `models.py`（通用部分） | 通用请求/响应/SSO 模型 |
 | `fcw_py_lib.api_doc_responses` | `api/_doc_responses.py` | OpenAPI 错误响应文档块 |
 | `fcw_py_lib.settings` | `loadenv.py` | 环境变量读取（保持原变量名） |
+| `fcw_py_lib.service.jwt` | `service/jwt.py` | 本地 access 表令牌校验 `JWTService` |
+| `fcw_py_lib.service.oidc` | `service/oidc.py` | 标准 OIDC/OAuth2 客户端 `OIDCClientService` |
+| `fcw_py_lib.service.sso` | `service/sso.py` | SSO 登录、回调、刷新、登出 `SsoService` |
+| `fcw_py_lib.api.sso` | `api/sso.py` | SSO FastAPI 路由 `/api/v1/sid` 等 |
 | `fcw_py_lib.database.base` | `database/_base.py` | ORM Base |
 | `fcw_py_lib.database.config` | `database/_config.py` | MySQL 读写分离、session、建表 |
+| `fcw_py_lib.database.access` | `database/accessSQL.py` | `access` 表 `DBAccess` |
+| `fcw_py_lib.database.oidc` | `database/oidcSQL.py` | `oidc_state` 表 `DBOIDCState` |
 | `fcw_py_lib.database` | `database/__init__.py` | 数据库公共导出 |
 
 ## 使用示例
@@ -69,6 +81,41 @@ app.add_middleware(RateLimitMiddleware)
 
 ```python
 app.add_event_handler("startup", create_tables)
+```
+
+`create_tables()` 会自动注册并创建 `access`、`oidc_state` 两张表。
+
+### 接入 SSO 路由（v0.2）
+
+```python
+from fcw_py_lib.api.sso import router as sso_router
+from fcw_py_lib.api._services import jwt_service, sso_service
+
+app.include_router(sso_router)
+```
+
+提供以下接口（前缀 `/api/v1`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/sid` | 发起 OIDC 授权，返回登录页 `sid` |
+| `POST` | `/callback` | 授权码兑换登录态 |
+| `POST` | `/logout` | 撤销并登出 |
+| `POST` | `/token/refresh` | 使用 Cookie 刷新访问令牌 |
+
+在需要鉴权的接口中校验本地令牌：
+
+```python
+from fcw_py_lib.api._services import jwt_service
+
+jwt_service.verify_token_service(access_token)
+```
+
+也可以直接使用服务类：
+
+```python
+from fcw_py_lib.service import JWTService, OIDCClientService, SsoService
+from fcw_py_lib.database import DBAccess, DBOIDCState
 ```
 
 ## 环境变量
@@ -107,6 +154,27 @@ from fcw_py_lib.api_response import ApiResponse
 from fcw_py_lib.settings import DBPOOL
 from fcw_py_lib.database.config import get_session
 ```
+
+认证相关（v0.2）：
+
+```python
+# 旧
+from lib.database.accessSQL import DBAccess
+from lib.database.oidcSQL import DBOIDCState
+from lib.service.jwt import JWTService
+from lib.service.oidc import oidc_service
+from lib.service.sso import SsoService
+from lib.api.sso import router
+
+# 新
+from fcw_py_lib.database.access import DBAccess
+from fcw_py_lib.database.oidc import DBOIDCState
+from fcw_py_lib.service.jwt import JWTService
+from fcw_py_lib.service.oidc import oidc_service
+from fcw_py_lib.service.sso import SsoService
+from fcw_py_lib.api.sso import router
+```
+
 
 ## 开发
 

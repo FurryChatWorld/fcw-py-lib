@@ -404,7 +404,7 @@ wheels = [
 
 [[package]]
 name = "fcw-py-lib"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "bleach" },
@@ -430,9 +430,14 @@ all = [
     { name = "sqlalchemy", version = "2.1.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 auth = [
+    { name = "advanced-alchemy" },
     { name = "bcrypt" },
+    { name = "httpx" },
     { name = "passlib", extra = ["bcrypt"] },
+    { name = "pymysql" },
     { name = "python-jose", extra = ["cryptography"] },
+    { name = "sqlalchemy", version = "2.0.59", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "sqlalchemy", version = "2.1.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 db = [
     { name = "advanced-alchemy" },
@@ -454,12 +459,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "advanced-alchemy", marker = "extra == 'all'", specifier = ">=1.11.0" },
+    { name = "advanced-alchemy", marker = "extra == 'auth'", specifier = ">=1.11.0" },
     { name = "advanced-alchemy", marker = "extra == 'db'", specifier = ">=1.11.0" },
     { name = "bcrypt", marker = "extra == 'all'", specifier = "==3.2.0" },
     { name = "bcrypt", marker = "extra == 'auth'", specifier = "==3.2.0" },
     { name = "bleach", specifier = ">=6.0.0" },
     { name = "fastapi", specifier = ">=0.104.0" },
     { name = "httpx", marker = "extra == 'all'", specifier = ">=0.28.1" },
+    { name = "httpx", marker = "extra == 'auth'", specifier = ">=0.28.1" },
     { name = "httpx", marker = "extra == 'http'", specifier = ">=0.28.1" },
     { name = "loguru" },
     { name = "markdown", specifier = ">=3.4.0" },
@@ -468,11 +475,13 @@ requires-dist = [
     { name = "passlib", extras = ["bcrypt"], marker = "extra == 'auth'", specifier = ">=1.7.4" },
     { name = "pydantic", specifier = ">=2.5.0" },
     { name = "pymysql", marker = "extra == 'all'" },
+    { name = "pymysql", marker = "extra == 'auth'" },
     { name = "pymysql", marker = "extra == 'db'" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "python-jose", extras = ["cryptography"], marker = "extra == 'all'", specifier = ">=3.3.0" },
     { name = "python-jose", extras = ["cryptography"], marker = "extra == 'auth'", specifier = ">=3.3.0" },
     { name = "sqlalchemy", marker = "extra == 'all'", specifier = ">=2.0.0" },
+    { name = "sqlalchemy", marker = "extra == 'auth'", specifier = ">=2.0.0" },
     { name = "sqlalchemy", marker = "extra == 'db'", specifier = ">=2.0.0" },
 ]
 provides-extras = ["http", "auth", "db", "all"]
