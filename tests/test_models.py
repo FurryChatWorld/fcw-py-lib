@@ -1,6 +1,8 @@
 import pytest
 from fastapi import HTTPException
+from pydantic import BaseModel
 
+from fcw_py_lib import models as models_module
 from fcw_py_lib.models import AccessModel, ApiErrorResponse, Envelope, SsoTokenData
 
 
@@ -45,3 +47,17 @@ def test_sso_token_data_allows_extra():
 def test_access_model_rejects_invalid_token_length():
     with pytest.raises(Exception):
         AccessModel(access_token="short", refresh_token="b" * 64, account="user")
+
+
+def test_all_model_fields_have_description():
+    """所有公开模型的字段都必须有 description，否则接入方的 OpenAPI 文档会缺字段说明。"""
+    missing = [
+        f"{name}.{field_name}"
+        for name, model in vars(models_module).items()
+        if isinstance(model, type)
+        and model is not BaseModel
+        and issubclass(model, BaseModel)
+        for field_name, field_info in model.model_fields.items()
+        if not field_info.description
+    ]
+    assert missing == []
