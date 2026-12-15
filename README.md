@@ -5,12 +5,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.2.0`
+- 版本：`0.2.3`
 
 ## 版本说明
 
 - **v0.1.0**：核心能力（统一响应、MessagePack、日志、异常处理、HTTP 封装、校验工具、限流、数据库连接、通用模型）。
 - **v0.2.0**：新增认证服务与路由：本地 JWT 校验、标准 OIDC 客户端、SSO 登录/回调/刷新/登出，以及对应的 `access`、`oidc_state` 数据表。
+- **v0.2.3**：通用模型字段补充 `description`；新增同步 JSON 请求 `Requested.post_json_sync`；新增行政区划编码查询 `region_lookup`。
 
 
 ## 安装
@@ -39,6 +40,7 @@ pip install "fcw-py-lib[all]"
 | `fcw_py_lib.http` | `requests.py` | httpx 异步/同步请求封装 |
 | `fcw_py_lib.jwt_auth` | `jwtAuth.py` | JWT 校验 |
 | `fcw_py_lib.validators` | `validators.py` | 账号、密码、脱敏、Markdown、hex 工具 |
+| `fcw_py_lib.region_lookup` | `region_lookup.py` | 行政区划名称 → GB/T 2260 编码 |
 | `fcw_py_lib.middleware` | `middleware.py` | 限流、可信代理 IP、数据库 session 中间件 |
 | `fcw_py_lib.models` | `models.py`（通用部分） | 通用请求/响应/SSO 模型 |
 | `fcw_py_lib.api_doc_responses` | `api/_doc_responses.py` | OpenAPI 错误响应文档块 |
@@ -117,6 +119,21 @@ jwt_service.verify_token_service(access_token)
 from fcw_py_lib.service import JWTService, OIDCClientService, SsoService
 from fcw_py_lib.database import DBAccess, DBOIDCState
 ```
+
+### 行政区划搜索（v0.2.3）
+
+把用户输入的地区名称解析为 `location` 编码前缀，便于按地区做模糊匹配：
+
+```python
+from fcw_py_lib.region_lookup import resolve_region_prefix
+
+resolve_region_prefix("广东省")  # "440"     省级返回 3 位前缀，可匹配下辖城市
+resolve_region_prefix("佛山市")  # "440600"
+resolve_region_prefix("海淀区")  # "110108"
+resolve_region_prefix("火星市")  # None
+```
+
+数据覆盖省、地级市、区县三级（共 3200 余条），来源为国家统计局区划代码，已剔除开发区等非 GB/T 2260 扩展码。
 
 ## 环境变量
 
