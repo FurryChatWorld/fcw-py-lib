@@ -1,8 +1,10 @@
+import json
 import re
 
 import pytest
 
 from fcw_py_lib.region_lookup import (
+    _REGION_JSON,
     _REGION_ROWS,
     normalize_region_name,
     resolve_region_prefix,
@@ -96,6 +98,15 @@ def test_resolve_duplicate_district_name_is_stable():
 @pytest.mark.parametrize("keyword", ["", "   ", "火星市", "不存在的地区"])
 def test_resolve_unknown_returns_none(keyword):
     assert resolve_region_prefix(keyword) is None
+
+
+def test_region_json_is_a_code_to_name_mapping():
+    payload = json.loads(_REGION_JSON)
+    assert isinstance(payload, dict)
+    assert len(payload) == len(_REGION_ROWS)
+    assert all(isinstance(code, str) and isinstance(name, str) for code, name in payload.items())
+    # 内联 JSON 的键顺序即编码升序，保证同名解析结果稳定
+    assert list(payload) == [code for code, _ in _REGION_ROWS]
 
 
 def test_region_rows_are_unique_and_well_formed():
