@@ -26,3 +26,89 @@ def test_form_error():
         "error": "invalid_grant",
         "message": "bad code",
     }
+
+
+def test_parse_response_error_detail_message():
+    response = httpx.Response(
+        401,
+        json={"detail": {"code": "Token.Verify.Failure", "message": "访问令牌无效"}},
+    )
+    assert Requested._parse_response(response) == {
+        "status_code": 401,
+        "message": "访问令牌无效",
+    }
+
+
+def test_parse_response_error_detail_string():
+    response = httpx.Response(404, json={"detail": "Not Found"})
+    assert Requested._parse_response(response) == {
+        "status_code": 404,
+        "message": "Not Found",
+    }
+
+
+class _FakeClient:
+    """记录调用参数并返回预设响应的 httpx.Client 替身。"""
+
+    def __init__(self, response: httpx.Response):
+        self.response = response
+        self.calls: list[dict] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+    def post(self, url: str, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        return self.response
+
+
+def _install_fake_client(monkeypatch, response: httpx.Response) -> _FakeClient:
+    fake = _FakeClient(response)
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: fake)
+    return fake
+
+
+def test_post_json_sync_success(monkeypatch):
+    fake = _install_fake_client(monkeypatch, httpx.Response(200, json={"ok": True}))
+
+    result = Requested.post_json_sync(
+        "https://example.com/api/v1/cos/presign",
+        json={"application": "FCW-Test"},
+        headers={"X-Trace-Id": "trace"},
+        timeout=3.0,
+    )
+
+    assert result == {"ok": True}
+    assert fake.calls == [
+        {
+            "url": "https://example.com/api/v1/cos/presign",
+            "json": {"application": "FCW-Test"},
+            "headers": {"X-Trace-Id": "trace"},
+            "timeout": 3.0,
+        }
+    ]
+
+
+def test_post_json_sync_error_returns_structured_message(monkeypatch):
+    _install_fake_client(
+        monkeypatch,
+        httpx.Response(
+            401,
+            json={"detail": {"code": "Token.Verify.Failure", "message": "访问令牌无效"}},
+        ),
+    )
+
+    result = Requested.post_json_sync("https://example.com/api/v1/cos/presign", json={})
+
+    assert result == {"status_code": 401, "message": "访问令牌无效"}
+
+
+def test_post_json_sync_error_without_json_body(monkeypatch):
+    _install_fake_client(monkeypatch, httpx.Response(502, text="bad gateway"))
+
+    result = Requested.post_json_sync("https://example.com/api/v1/cos/presign", json={})
+
+    assert result == {"status_code": 502, "message": "bad gateway"}

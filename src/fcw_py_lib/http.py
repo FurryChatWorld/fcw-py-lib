@@ -161,6 +161,25 @@ class Requested:
         return Requested._form_error(response)
 
     @staticmethod
+    def post_json_sync(
+        url: str,
+        *,
+        json: Any = None,
+        headers: Optional[dict] = None,
+        timeout: float = 5.0,
+        verify: bool = True,
+    ):
+        """同步 JSON 请求（用于同步链路上的服务间调用，如预签名、清单推送）。
+
+        返回值与 :meth:`post` 一致：成功为解析后的响应体，失败为
+        ``{"status_code": ..., "message": ...}``。
+        """
+        with httpx.Client(verify=verify) as client:
+            response = client.post(url, json=json, headers=headers, timeout=timeout)
+
+        return Requested._parse_response(response)
+
+    @staticmethod
     def _form_error(response: httpx.Response) -> dict:
         """解析 OAuth2/OIDC 错误响应（RFC 6749 error / error_description）。"""
         try:
@@ -188,6 +207,14 @@ class Requested:
             return body
 
         message = body.get("message") if isinstance(body, dict) else None
+        if not message and isinstance(body, dict):
+            # 兼容 FastAPI 风格错误包 {"detail": {code, message}} 与
+            # {"detail": "..."}，避免调用方只能拿到笼统的 "Request failed"
+            detail = body.get("detail")
+            if isinstance(detail, dict):
+                message = detail.get("message")
+            elif isinstance(detail, str):
+                message = detail
         if not message and isinstance(body, str):
             message = body
         return {
