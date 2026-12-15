@@ -5,13 +5,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.3.0`
+- 版本：`0.2.3`
 
 ## 版本说明
 
 - **v0.1.0**：核心能力（统一响应、MessagePack、日志、异常处理、HTTP 封装、校验工具、限流、数据库连接、通用模型）。
 - **v0.2.0**：新增认证服务与路由：本地 JWT 校验、标准 OIDC 客户端、SSO 登录/回调/刷新/登出，以及对应的 `access`、`oidc_state` 数据表。
-- **v0.3.0**：通用模型字段补充 `description`；新增同步 JSON 请求 `Requested.post_json_sync`；新增行政区划编码查询 `region_lookup`。
+- **v0.2.3**：通用模型字段补充 `description`；新增同步 JSON 请求 `Requested.post_json_sync`；新增行政区划编码查询 `region_lookup`。
 
 
 ## 安装
@@ -120,7 +120,7 @@ from fcw_py_lib.service import JWTService, OIDCClientService, SsoService
 from fcw_py_lib.database import DBAccess, DBOIDCState
 ```
 
-### 行政区划搜索（v0.3）
+### 行政区划搜索（v0.2.3）
 
 把用户输入的地区名称解析为 `location` 编码前缀，便于按地区做模糊匹配：
 
