@@ -1,11 +1,12 @@
 # fcw-py-lib
 
-FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack 编解码、日志、限流、数据库连接、校验工具等能力。
+FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack 编解码、日志、限流、数据库连接、校验工具等能力。对 FCW 旗下项目及其他使用者开源，采用 MIT 许可证。
 
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
 - 版本：`0.2.3`
+- 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
 
@@ -16,16 +17,44 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 
 ## 安装
 
+**本包未发布到 PyPI**，请从 GitHub 仓库按 tag 安装（`fcw-py-lib` 只是包名 / `import` 名，`pip install fcw-py-lib` 会失败）。
+
 ```bash
 # 基础能力
-pip install fcw-py-lib
+pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
 
 # 按需安装可选依赖
-pip install "fcw-py-lib[http]"
-pip install "fcw-py-lib[auth]"   # 认证服务，自动包含 http + db
-pip install "fcw-py-lib[db]"
-pip install "fcw-py-lib[all]"
+pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"  # 认证服务，自动包含 http + db
+pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
 ```
+
+用 uv 的项目推荐写进 `pyproject.toml`，让 `uv.lock` 锁定 commit：
+
+```toml
+[project]
+dependencies = ["fcw-py-lib[all]"]
+
+[tool.uv.sources]
+fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.2.3" }
+```
+
+```bash
+uv sync
+```
+
+也可以用 `uv add` 直接添加（会自动写入上面的 `[tool.uv.sources]`）：
+
+```bash
+uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+```
+
+约定：
+
+- **始终按 tag 固定版本**（如 `@v0.2.3`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
+- 需要离线或内网构建时，可先 `uv build` 出 wheel，再用 `path` 源引用本地产物。
+- 运行环境要求 Python >= 3.10。
 
 ## 包含模块
 
@@ -200,3 +229,15 @@ uv sync --all-extras
 uv run pytest
 uv build
 ```
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)：
+
+```text
+MIT License
+
+Copyright (c) 2026 FurryChatWorld
+```
+
+在遵守 MIT 许可证（保留版权声明与许可声明）的前提下，可自由使用、修改、分发与商用。仓库中的行政区划编码数据来源于国家统计局公开区划代码，作为本项目的配套数据一并提供。
