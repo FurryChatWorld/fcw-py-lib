@@ -5,7 +5,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.2.3`
+- 版本：`0.2.4`
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
@@ -13,6 +13,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - **v0.1.0**：核心能力（统一响应、MessagePack、日志、异常处理、HTTP 封装、校验工具、限流、数据库连接、通用模型）。
 - **v0.2.0**：新增认证服务与路由：本地 JWT 校验、标准 OIDC 客户端、SSO 登录/回调/刷新/登出，以及对应的 `access`、`oidc_state` 数据表。
 - **v0.2.3**：通用模型字段补充 `description`；新增同步 JSON 请求 `Requested.post_json_sync`；新增行政区划编码查询 `region_lookup`。
+- **v0.2.4**：元数据发布，无运行时变更——新增 MIT 许可证（`LICENSE`，随 wheel/sdist 分发），打包元数据补充 `License-Expression: MIT` 与 `License-File`，移除 `Private :: Do Not Upload` 分类器，构建依赖提升至 `hatchling>=1.27`（PEP 639），安装文档改为按 tag 从 Git 安装。
 
 
 ## 安装
@@ -21,13 +22,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 
 ```bash
 # 基础能力
-pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"
 
 # 按需安装可选依赖
-pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
-pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"  # 认证服务，自动包含 http + db
-pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
-pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"
+pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"  # 认证服务，自动包含 http + db
+pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"
+pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"
 ```
 
 用 uv 的项目推荐写进 `pyproject.toml`，让 `uv.lock` 锁定 commit：
@@ -37,7 +38,7 @@ pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.
 dependencies = ["fcw-py-lib[all]"]
 
 [tool.uv.sources]
-fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.2.3" }
+fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.2.4" }
 ```
 
 ```bash
@@ -47,12 +48,12 @@ uv sync
 也可以用 `uv add` 直接添加（会自动写入上面的 `[tool.uv.sources]`）：
 
 ```bash
-uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.3"
+uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.2.4"
 ```
 
 约定：
 
-- **始终按 tag 固定版本**（如 `@v0.2.3`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
+- **始终按 tag 固定版本**（如 `@v0.2.4`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
 - 需要离线或内网构建时，可先 `uv build` 出 wheel，再用 `path` 源引用本地产物。
 - 运行环境要求 Python >= 3.10。
 
