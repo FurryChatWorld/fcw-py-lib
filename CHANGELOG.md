@@ -1,0 +1,63 @@
+# Changelog
+
+本文件记录本项目的所有重要变更。
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
+
+## [0.3.0] - 2026-12-24
+
+### 新增
+
+- 新增通用 API Key 数据表 `api_key` 与 `DBApiKey`（`fcw_py_lib.database.apikey`）：保存名称、备注、归属 `owner_id`、公开前缀 `key_prefix`、Key 哈希 `key_hash`、`scopes`、启用/撤销状态、过期时间、创建/最近使用/撤销时间；只保存 SHA-256 哈希，不保存明文；提供创建、按条件查询、列表、撤销（校验归属）与更新最近使用时间操作，并注册到 `create_tables()` 与 `fcw_py_lib.database` 导出。
+- 新增 `ApiKeyService`（`fcw_py_lib.service.apikey`）与共享单例 `api_key_service`：生成 `fcw_<prefix>_<secret>` 格式 Key（前缀可配置），支持名称/备注、`scopes` 权限范围、可选 `expires_in` 过期时长、归属隔离的列表/详情/撤销，以及校验流程（格式 → 存在性 → 恒定时间哈希比对 → 撤销/禁用 → 过期 → scopes），校验成功返回通用身份信息 `key_id / owner_id / name / scopes / expires_at` 并按节流间隔更新 `last_used_at`。
+- 新增 API Key 管理路由（`fcw_py_lib.api.apikey`）：提供 `POST /api/v1/apikey`（完整明文 `key` 仅返回一次）、`GET /api/v1/apikey`、`GET /api/v1/apikey/{key_id}`、`POST /api/v1/apikey/{key_id}/revoke`；默认复用本地 `access_token`（Cookie 或 Bearer）解析当前账户，支持通过 `create_apikey_router(owner_dependency=...)` 替换账户解析依赖。
+- 新增 FastAPI 独立鉴权依赖：`create_api_key_dependency(required_scopes=..., header_name=...)` 与默认 `require_api_key`，默认读取 `X-API-Key` 并兼容 `Authorization: Bearer <key>`；支持返回身份信息供路由注入使用。
+- 新增 API Key 请求/响应模型：`ApiKeyCreateModel`、`ApiKeyData`、`ApiKeyCreatedData`、`ApiKeyRevokeData` 及 `ApiKeyCreateResponse` / `ApiKeyInfoResponse` / `ApiKeyListResponse` / `ApiKeyRevokeResponse` 响应别名。
+- 新增 API Key 错误码：`ApiKey.Missing`、`ApiKey.Invalid`、`ApiKey.Revoked`、`ApiKey.Disabled`、`ApiKey.Expired`（401），`ApiKey.ScopeDenied`（403），`ApiKey.NotFound`（404），`ApiKey.Create.Error`（400）。
+- 新增测试 `tests/test_database_apikey.py`、`tests/test_service_apikey.py`、`tests/test_api_apikey.py`，覆盖数据库 DAO、服务层校验/过期/权限/归属隔离、管理路由、默认账户解析与独立鉴权依赖。
+
+### 变更
+
+- 项目版本号同步至 `0.3.0`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- 更新 `README.md`：补充 v0.3.0 版本说明、模块列表与 API Key 管理/鉴权接入文档。
+
+## [0.2.4] - 2026-12-16
+
+### 变更
+
+- 补充 MIT 许可证（`LICENSE`，随 wheel/sdist 分发），打包元数据新增 `License-Expression: MIT` 与 `License-File`，移除 `Private :: Do Not Upload` 分类器，构建依赖提升至 `hatchling>=1.27`（PEP 639）。
+- 修正 README 安装说明为按 tag 从 GitHub 安装，或直接安装 GitHub Release 附件中的 wheel。
+- 项目版本号同步至 `0.2.4`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+
+## [0.2.3] - 2026-12-15
+
+### 新增
+
+- 新增同步 JSON 请求 `Requested.post_json_sync`，用于同步链路上的服务间调用，返回值与 `Requested.post` 保持一致。
+- 新增行政区划编码查询模块 `fcw_py_lib.region_lookup`：`resolve_region_prefix` 将省、地级市、区县名称解析为 `location` 编码前缀，覆盖 3200 余条国家统计局区划代码，并剔除开发区等非 GB/T 2260 扩展码。
+
+### 变更
+
+- `Requested._parse_response` 兼容解析 FastAPI 风格错误包 `{"detail": {...}}` 与 `{"detail": "..."}`，避免调用方只能拿到笼统的 `"Request failed"`。
+- 通用模型 `AccessModel` / `GetTokenModel` 字段补充 `description`，完善 OpenAPI 字段说明。
+- 项目版本号同步至 `0.2.3`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+
+## [0.2.0] - 2026-12-10
+
+### 新增
+
+- 新增认证服务与 SSO 路由：本地 JWT 校验 `JWTService`、标准 OIDC/OAuth2 客户端 `OIDCClientService`、SSO 登录/回调/刷新/登出 `SsoService`。
+- 新增 FastAPI SSO 路由 `/api/v1/sid`、`/api/v1/callback`、`/api/v1/logout`、`/api/v1/token/refresh`，并通过 `api/_services.py` 暴露 `jwt_service` / `sso_service` / `oidc_service` 单例。
+- 新增 `access` 表 `DBAccess` 与 `oidc_state` 表 `DBOIDCState`，支持令牌校验、撤销与 OIDC 登录状态管理（`state`、`nonce`、PKCE S256）。
+- 新增可选依赖 extras：`http`、`db`、`auth`、`all`。
+
+### 变更
+
+- 包名与 import 名由 `fcw-py-pip` 调整为 `fcw-py-lib` / `fcw_py_lib`。
+- 项目版本号同步至 `0.2.0`。
+
+## [0.1.0] - 2026-12-10
+
+### 新增
+
+- 初始化 `fcw-py-lib` 核心能力：FastAPI 统一响应包 `ApiResponse`、MessagePack / bytes 编解码、日志与 trace_id 上下文、异常处理、httpx 请求封装 `Requested`、账号/密码/脱敏/Markdown 校验工具、限流与可信代理/数据库 session 中间件、MySQL 读写分离 session 与建表、通用请求/响应模型、OpenAPI 错误响应文档块。
