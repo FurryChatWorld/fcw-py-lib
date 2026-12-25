@@ -8,9 +8,11 @@ from ..service.apikey import ApiKeyService
 from ..service.jwt import JWTService
 from ..service.oidc import oidc_service
 from ..service.sso import SsoService
+from ..service.webhook import WebhookService
 
 jwt_service = JWTService()
 sso_service = SsoService()
 api_key_service = ApiKeyService()
+webhook_service = WebhookService()
 
-__all__ = ["api_key_service", "jwt_service", "oidc_service", "sso_service"]
+__all__ = ["api_key_service", "jwt_service", "oidc_service", "sso_service", "webhook_service"]

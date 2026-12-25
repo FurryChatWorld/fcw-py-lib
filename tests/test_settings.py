@@ -24,3 +24,10 @@ def test_json_env_defaults():
 
 def test_api_key_app_name_falls_back_to_client_id():
     assert settings.API_KEY_APP_NAME == "FCW-Test"
+
+
+def test_webhook_env_defaults():
+    assert settings.WEBHOOK_TIMEOUT == 10.0
+    assert settings.WEBHOOK_MAX_ATTEMPTS == 3
+    assert settings.WEBHOOK_RETRY_BACKOFF == 0.5
+    assert settings.WEBHOOK_SIGNATURE_TOLERANCE == 300

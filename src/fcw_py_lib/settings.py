@@ -28,6 +28,12 @@ SECRET_KEY_PANEL = os.getenv("SECRET_KEY_PANEL") or ""
 # API Key 应用名（Key 格式 fcw-{应用名}-ak-{随机字符串}），未配置时回退 CLIENT_ID
 API_KEY_APP_NAME = os.getenv("API_KEY_APP_NAME") or CLIENT_ID
 
+# Webhook 投递配置
+WEBHOOK_TIMEOUT = float(os.getenv("WEBHOOK_TIMEOUT", "10"))
+WEBHOOK_MAX_ATTEMPTS = max(1, int(os.getenv("WEBHOOK_MAX_ATTEMPTS", "3")))
+WEBHOOK_RETRY_BACKOFF = max(0.0, float(os.getenv("WEBHOOK_RETRY_BACKOFF", "0.5")))
+WEBHOOK_SIGNATURE_TOLERANCE = max(0, int(os.getenv("WEBHOOK_SIGNATURE_TOLERANCE", "300")))
+
 
 def _json_env(name: str, default: Any) -> Any:
     raw = os.getenv(name)

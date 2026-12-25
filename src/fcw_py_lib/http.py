@@ -14,7 +14,7 @@ class Requested:
         url: str,
         *,
         json: Any = None,
-        data: Optional[dict] = None,
+        data: Any = None,
         files: Optional[dict] = None,
         params: Optional[dict] = None,
         headers: Optional[dict] = None,
@@ -23,6 +23,7 @@ class Requested:
         follow_redirects: bool = False,
         verify: bool = True,
         proxy: Optional[str] = None,
+        return_response: bool = False,
     ):
         if json is not None and data is not None:
             raise ValueError("`json` and `data` can not be both provided")
@@ -50,6 +51,8 @@ class Requested:
             logger.exception("POST request failed: %s error=%s", url, exc)
             return {"status_code": 502, "message": f"Request failed: {exc}"}
 
+        if return_response:
+            return response
         return Requested._parse_response(response)
 
     @staticmethod
