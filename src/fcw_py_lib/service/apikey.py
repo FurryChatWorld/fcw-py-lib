@@ -21,10 +21,18 @@ KEY_MARKER = "ak"
 KEY_SECRET_LENGTH = 32
 LAST_USED_UPDATE_INTERVAL = 60
 _DEFAULT_APP_NAME = "app"
+API_KEY_HASH_SALT = b"fcw_api_key_hash_v1"
+API_KEY_HASH_ITERATIONS = 600_000
 
 
 def _hash_key(raw_key: str) -> str:
-    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        raw_key.encode("utf-8"),
+        API_KEY_HASH_SALT,
+        API_KEY_HASH_ITERATIONS,
+    )
+    return derived.hex()
 
 
 def _normalize_app_name(app_name: str) -> str:
