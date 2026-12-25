@@ -4,6 +4,14 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
 
+## [0.4.1] - 2026-12-25
+
+### 变更
+
+- 将单文件 `fcw_py_lib.models` 拆分为 `models/` 包：`common.py`（响应包与错误模型）、`sso.py` / `apikey.py` / `webhook.py`（各模块请求模型）、`_config.py`（公共校验约束）、`docs/`（各模块响应模型与 Envelope 响应别名）；`models/__init__.py` 继续统一再导出全部公开名称，现有 `from fcw_py_lib.models import ...` 导入方式保持兼容。
+- 项目版本号同步至 `0.4.1`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- 更新 `README.md` 与 `AGENTS.md` 的模型目录说明，并将安装示例 tag 同步至 `v0.4.1`；`tests/test_models.py` 补充模型包与子模块再导出测试。
+
 ## [0.4.0] - 2026-12-25
 
 ### 新增

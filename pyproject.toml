@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fcw-py-lib"
-version = "0.4.0"
+version = "0.4.1"
 description = "Reusable FastAPI backend components for FCW projects"
 readme = "README.md"
 license = "MIT"
