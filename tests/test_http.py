@@ -112,3 +112,40 @@ def test_post_json_sync_error_without_json_body(monkeypatch):
     result = Requested.post_json_sync("https://example.com/api/v1/cos/presign", json={})
 
     assert result == {"status_code": 502, "message": "bad gateway"}
+
+
+class _FakeAsyncClient:
+    """记录调用参数并返回预设响应的 httpx.AsyncClient 替身。"""
+
+    def __init__(self, response: httpx.Response):
+        self.response = response
+        self.calls: list[dict] = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    async def post(self, url: str, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        return self.response
+
+
+async def test_post_return_response_and_default_parsing(monkeypatch):
+    raw = httpx.Response(400, text="bad request")
+    fake = _FakeAsyncClient(raw)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: fake)
+
+    response = await Requested.post(
+        "https://example.com/hook",
+        data="raw-body",
+        headers={"Content-Type": "application/json"},
+        return_response=True,
+    )
+    assert response is raw
+    assert fake.calls[0]["data"] == "raw-body"
+
+    fake.response = httpx.Response(200, json={"ok": True})
+    parsed = await Requested.post("https://example.com/hook", json={"a": 1})
+    assert parsed == {"ok": True}

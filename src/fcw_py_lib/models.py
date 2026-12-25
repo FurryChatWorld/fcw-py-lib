@@ -1,6 +1,8 @@
-from typing import Generic, Optional, TypeVar
+import re
+from typing import Any, Generic, Optional, TypeVar
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class AccessModel(BaseModel):
@@ -170,6 +172,204 @@ class ApiKeyRevokeData(BaseModel):
     status: bool = Field(..., description="是否撤销成功")
 
 
+# ── Webhook ──
+
+_WEBHOOK_EVENT_PATTERN = re.compile(r"^[A-Za-z0-9_.*-]+$")
+
+
+def _validate_webhook_url(value: str) -> str:
+    url = value.strip()
+    if not url:
+        raise ValueError("Webhook URL 不能为空")
+    if len(url) > 2048:
+        raise ValueError("Webhook URL 长度不能超过 2048")
+    if any(char.isspace() for char in url):
+        raise ValueError("Webhook URL 不能包含空白字符")
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Webhook URL 必须是合法的 http/https 地址")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Webhook URL 不能包含用户名或密码")
+    return url
+
+
+def _validate_webhook_events(value: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for event in value:
+        event = event.strip()
+        if not event or len(event) > 128:
+            raise ValueError("webhook 事件名称长度必须为 1-128")
+        if _WEBHOOK_EVENT_PATTERN.fullmatch(event) is None:
+            raise ValueError("webhook 事件名称只能包含字母、数字、下划线、点、连字符与星号")
+        if event not in cleaned:
+            cleaned.append(event)
+    if not cleaned:
+        raise ValueError("至少需要订阅一个事件")
+    return cleaned
+
+
+def _validate_webhook_secret(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    value = value.strip()
+    if len(value) < 8 or len(value) > 128:
+        raise ValueError("Webhook 签名密钥长度必须为 8-128")
+    if any(char.isspace() for char in value):
+        raise ValueError("Webhook 签名密钥不能包含空白字符")
+    return value
+
+
+class WebhookCreateModel(BaseModel):
+    """创建 Webhook 订阅请求。"""
+
+    name: str = Field(..., min_length=1, max_length=64, description="Webhook 名称")
+    description: Optional[str] = Field(None, max_length=255, description="Webhook 备注说明")
+    url: str = Field(..., max_length=2048, description="回调地址，仅支持 http/https")
+    events: list[str] = Field(
+        ...,
+        min_length=1,
+        description="订阅事件列表，支持 *（全部）与 message.* 通配模式",
+    )
+    secret: Optional[str] = Field(
+        None,
+        min_length=8,
+        max_length=128,
+        description="签名密钥；不传时自动生成，仅在创建响应中返回",
+    )
+    is_active: bool = Field(True, description="是否启用")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Webhook 名称不能为空")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        return _validate_webhook_url(value)
+
+    @field_validator("events")
+    @classmethod
+    def validate_events(cls, value: list[str]) -> list[str]:
+        return _validate_webhook_events(value)
+
+    @field_validator("secret")
+    @classmethod
+    def validate_secret(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_webhook_secret(value)
+
+
+class WebhookUpdateModel(BaseModel):
+    """更新 Webhook 订阅请求，未传字段保持不变。"""
+
+    name: Optional[str] = Field(None, min_length=1, max_length=64, description="Webhook 名称")
+    description: Optional[str] = Field(None, max_length=255, description="Webhook 备注说明，可传 null 清空")
+    url: Optional[str] = Field(None, max_length=2048, description="回调地址，仅支持 http/https")
+    events: Optional[list[str]] = Field(None, min_length=1, description="订阅事件列表")
+    is_active: Optional[bool] = Field(None, description="是否启用")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Webhook 名称不能为空")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return _validate_webhook_url(value)
+
+    @field_validator("events")
+    @classmethod
+    def validate_events(cls, value: Optional[list[str]]) -> Optional[list[str]]:
+        if value is None:
+            return None
+        return _validate_webhook_events(value)
+
+    @model_validator(mode="after")
+    def validate_updates(self) -> "WebhookUpdateModel":
+        if not self.model_fields_set:
+            raise ValueError("至少提供一个需要更新的字段")
+        for field_name in ("name", "url", "events", "is_active"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} 不能为 null")
+        return self
+
+
+class WebhookData(BaseModel):
+    """Webhook 订阅元信息（不包含签名密钥）。"""
+
+    id: int = Field(..., description="Webhook 记录 ID")
+    name: str = Field(..., description="Webhook 名称")
+    description: Optional[str] = Field(None, description="Webhook 备注说明")
+    owner_id: str = Field(..., description="归属账户标识")
+    url: str = Field(..., description="回调地址")
+    events: list[str] = Field(..., description="订阅事件列表")
+    is_active: bool = Field(..., description="是否启用")
+    created_at: int = Field(..., description="创建时间（Unix 时间戳，秒）")
+    updated_at: int = Field(..., description="最近更新时间（Unix 时间戳，秒）")
+
+
+class WebhookCreatedData(WebhookData):
+    """创建 Webhook 结果，签名密钥仅在此处返回一次。"""
+
+    secret: str = Field(..., description="Webhook 签名密钥，仅在创建时返回")
+
+
+class WebhookSecretData(BaseModel):
+    """Webhook 签名密钥（仅创建或轮换时返回）。"""
+
+    webhook_id: int = Field(..., description="Webhook 记录 ID")
+    secret: str = Field(..., description="新的签名密钥")
+
+
+class WebhookDeleteData(BaseModel):
+    """Webhook 删除结果。"""
+
+    status: bool = Field(..., description="是否删除成功")
+
+
+class WebhookDeliveryData(BaseModel):
+    """Webhook 投递记录。"""
+
+    id: int = Field(..., description="投递记录 ID")
+    webhook_id: int = Field(..., description="Webhook 记录 ID")
+    event: str = Field(..., description="投递事件名称")
+    payload: Any = Field(None, description="投递事件数据（JSON）")
+    status: str = Field(..., description="投递状态：pending / success / failed")
+    attempts: int = Field(..., description="实际尝试次数")
+    response_code: Optional[int] = Field(None, description="接收方 HTTP 状态码")
+    error: Optional[str] = Field(None, description="失败原因")
+    created_at: int = Field(..., description="创建时间（Unix 时间戳，秒）")
+    completed_at: Optional[int] = Field(None, description="完成时间（Unix 时间戳，秒）")
+
+
+class WebhookTestData(BaseModel):
+    """发送测试事件的结果。"""
+
+    status: bool = Field(..., description="测试事件是否投递成功")
+    delivery: WebhookDeliveryData = Field(..., description="本次投递记录")
+
+
+class WebhookDispatchData(BaseModel):
+    """事件分发结果汇总。"""
+
+    event: str = Field(..., description="分发的事件名称")
+    total: int = Field(..., description="匹配到的 Webhook 数量")
+    success: int = Field(..., description="投递成功的数量")
+    failed: int = Field(..., description="投递失败的数量")
+    deliveries: list[WebhookDeliveryData] = Field(..., description="各 Webhook 的投递记录")
+
+
 # 响应别名（Envelope[Xxx]）
 SidResponse = Envelope[SidData]
 SsoCallbackResponse = Envelope[SsoTokenData]
@@ -179,6 +379,15 @@ ApiKeyCreateResponse = Envelope[ApiKeyCreatedData]
 ApiKeyInfoResponse = Envelope[ApiKeyData]
 ApiKeyListResponse = Envelope[list[ApiKeyData]]
 ApiKeyRevokeResponse = Envelope[ApiKeyRevokeData]
+WebhookCreateResponse = Envelope[WebhookCreatedData]
+WebhookInfoResponse = Envelope[WebhookData]
+WebhookListResponse = Envelope[list[WebhookData]]
+WebhookUpdateResponse = Envelope[WebhookData]
+WebhookDeleteResponse = Envelope[WebhookDeleteData]
+WebhookRotateSecretResponse = Envelope[WebhookSecretData]
+WebhookDeliveryListResponse = Envelope[list[WebhookDeliveryData]]
+WebhookTestResponse = Envelope[WebhookTestData]
+WebhookDispatchResponse = Envelope[WebhookDispatchData]
 
 
 __all__ = [
@@ -204,4 +413,22 @@ __all__ = [
     "SsoRefreshData",
     "SsoRefreshResponse",
     "SsoTokenData",
+    "WebhookCreateModel",
+    "WebhookCreateResponse",
+    "WebhookCreatedData",
+    "WebhookData",
+    "WebhookDeleteData",
+    "WebhookDeleteResponse",
+    "WebhookDeliveryData",
+    "WebhookDeliveryListResponse",
+    "WebhookDispatchData",
+    "WebhookDispatchResponse",
+    "WebhookInfoResponse",
+    "WebhookListResponse",
+    "WebhookRotateSecretResponse",
+    "WebhookSecretData",
+    "WebhookTestData",
+    "WebhookTestResponse",
+    "WebhookUpdateModel",
+    "WebhookUpdateResponse",
 ]

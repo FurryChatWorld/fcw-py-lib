@@ -4,6 +4,24 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
 
+## [0.4.0] - 2026-12-25
+
+### 新增
+
+- 新增 Webhook 数据表 `webhook` / `webhook_delivery` 与 DAO `DBWebhook` / `DBWebhookDelivery`（`fcw_py_lib.database.webhook`）：保存订阅名称、归属 `owner_id`、回调地址、签名密钥、订阅事件、启用状态与创建/更新时间，以及投递事件、载荷、状态、尝试次数、响应码、错误与完成时间；提供创建、查询、列表、更新、删除（级联清理投递记录）与投递记录写入/更新/分页查询，并注册到 `create_tables()` 与 `fcw_py_lib.database` 导出。
+- 新增 `WebhookService`（`fcw_py_lib.service.webhook`）与共享单例 `webhook_service`：支持创建（密钥 `whsec_` 前缀仅创建时返回）、列表/详情/更新/删除、密钥轮换、测试事件、投递记录查询，以及 `dispatch_event_service(event, data, owner_id=...)` 事件分发；订阅事件支持 `*` 与 `message.*` 等通配模式，默认按 3 次尝试、指数退避重试（408/429/5xx/网络错误可重试，其余 4xx 直接失败）。
+- 新增 Webhook 签名与校验工具 `build_webhook_signature` / `verify_webhook_signature`：使用 HMAC-SHA256 对 `{timestamp}.{raw_body}` 签名，通过 `X-FCW-Signature`（`sha256=...`）、`X-FCW-Timestamp`、`X-FCW-Event`、`X-FCW-Delivery` 请求头投递，并默认按 300 秒时间窗防重放。
+- 新增 Webhook 管理路由（`fcw_py_lib.api.webhook`）：提供 `POST /api/v1/webhook`、`GET /api/v1/webhook`、`GET /api/v1/webhook/{webhook_id}`、`PATCH /api/v1/webhook/{webhook_id}`、`DELETE /api/v1/webhook/{webhook_id}`、`POST /api/v1/webhook/{webhook_id}/secret/rotate`、`GET /api/v1/webhook/{webhook_id}/deliveries`、`POST /api/v1/webhook/{webhook_id}/test`；默认复用本地 `access_token` 解析当前账户，支持通过 `create_webhook_router(owner_dependency=...)` 替换账户解析依赖。
+- 新增 Webhook 请求/响应模型与响应别名：`WebhookCreateModel`、`WebhookUpdateModel`、`WebhookData`、`WebhookCreatedData`、`WebhookSecretData`、`WebhookDeleteData`、`WebhookDeliveryData`、`WebhookTestData`、`WebhookDispatchData` 及各接口响应模型；新增错误码 `Webhook.NotFound`(404)、`Webhook.Create.Error` / `Webhook.Event.Invalid`(400)，以及 `Webhook.Update.Error` / `Webhook.Delete.Error` / `Webhook.RotateSecret.Error` / `Webhook.Test.Error` / `Webhook.Dispatch.Error`(500)。
+- `Requested.post` 新增可选参数 `return_response=True`，可直接返回原始 `httpx.Response` 以获取 Webhook 投递的真实 HTTP 状态码；默认行为保持不变。
+- 新增测试 `tests/test_database_webhook.py`、`tests/test_service_webhook.py`、`tests/test_api_webhook.py`，覆盖 DAO、签名校验、事件分发、通配匹配、重试/失败记录、测试投递、管理路由、参数校验与归属隔离；`tests/test_http.py` 补充原始响应返回测试。
+
+### 变更
+
+- 新增可选环境变量 `WEBHOOK_TIMEOUT`（默认 10 秒）、`WEBHOOK_MAX_ATTEMPTS`（默认 3）、`WEBHOOK_RETRY_BACKOFF`（默认 0.5 秒）、`WEBHOOK_SIGNATURE_TOLERANCE`（默认 300 秒）。
+- 项目版本号同步至 `0.4.0`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- 更新 `README.md`：补充 v0.4.0 版本说明、Webhook 模块列表、接入与签名校验文档、环境变量说明，并将安装示例 tag 同步至 `v0.4.0`。
+
 ## [0.3.0] - 2026-12-24
 
 ### 新增
