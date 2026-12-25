@@ -1,6 +1,6 @@
 from typing import Generic, Optional, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AccessModel(BaseModel):
@@ -105,17 +105,94 @@ class LogoutData(BaseModel):
     status: bool = Field(..., description="SSO 侧 token 是否全部撤销成功")
 
 
+# ── API Key ──
+
+class ApiKeyCreateModel(BaseModel):
+    """创建 API Key 请求。"""
+
+    name: str = Field(..., min_length=1, max_length=64, description="API Key 名称")
+    description: Optional[str] = Field(None, max_length=255, description="API Key 备注说明")
+    scopes: list[str] = Field(default_factory=list, description="权限范围列表")
+    expires_in: Optional[int] = Field(
+        None,
+        ge=1,
+        le=10 * 365 * 24 * 3600,
+        description="有效时长（秒）；不传表示永不过期",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("API Key 名称不能为空")
+        return value
+
+    @field_validator("scopes")
+    @classmethod
+    def validate_scopes(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for scope in value:
+            scope = scope.strip()
+            if not scope or len(scope) > 64:
+                raise ValueError("scope 长度必须为 1-64")
+            if scope not in cleaned:
+                cleaned.append(scope)
+        return cleaned
+
+
+class ApiKeyData(BaseModel):
+    """API Key 元信息（不包含明文 Key）。"""
+
+    id: int = Field(..., description="API Key 记录 ID")
+    name: str = Field(..., description="API Key 名称")
+    description: Optional[str] = Field(None, description="API Key 备注说明")
+    owner_id: str = Field(..., description="归属账户标识")
+    key_prefix: str = Field(..., description="可公开的 Key 前缀（fcw-{应用名}-ak），用于展示")
+    scopes: list[str] = Field(..., description="权限范围列表")
+    is_active: bool = Field(..., description="是否启用")
+    is_revoked: bool = Field(..., description="是否已撤销")
+    expires_at: Optional[int] = Field(None, description="过期时间（Unix 时间戳，秒）")
+    created_at: int = Field(..., description="创建时间（Unix 时间戳，秒）")
+    last_used_at: Optional[int] = Field(None, description="最近使用时间（Unix 时间戳，秒）")
+    revoked_at: Optional[int] = Field(None, description="撤销时间（Unix 时间戳，秒）")
+
+
+class ApiKeyCreatedData(ApiKeyData):
+    """创建 API Key 结果，明文 key 仅在此处返回一次。"""
+
+    key: str = Field(..., description="完整 API Key 明文，仅在创建时返回一次")
+
+
+class ApiKeyRevokeData(BaseModel):
+    """API Key 撤销结果。"""
+
+    status: bool = Field(..., description="是否撤销成功")
+
+
 # 响应别名（Envelope[Xxx]）
 SidResponse = Envelope[SidData]
 SsoCallbackResponse = Envelope[SsoTokenData]
 SsoRefreshResponse = Envelope[SsoRefreshData]
 LogoutResponse = Envelope[LogoutData]
+ApiKeyCreateResponse = Envelope[ApiKeyCreatedData]
+ApiKeyInfoResponse = Envelope[ApiKeyData]
+ApiKeyListResponse = Envelope[list[ApiKeyData]]
+ApiKeyRevokeResponse = Envelope[ApiKeyRevokeData]
 
 
 __all__ = [
     "AccessModel",
     "ApiErrorDetail",
     "ApiErrorResponse",
+    "ApiKeyCreateModel",
+    "ApiKeyCreateResponse",
+    "ApiKeyCreatedData",
+    "ApiKeyData",
+    "ApiKeyInfoResponse",
+    "ApiKeyListResponse",
+    "ApiKeyRevokeData",
+    "ApiKeyRevokeResponse",
     "Envelope",
     "ErrorTraceData",
     "GetTokenModel",

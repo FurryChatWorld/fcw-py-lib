@@ -5,15 +5,18 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.2.4`
+- 版本：`0.3.0`
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
+
+完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 - **v0.1.0**：核心能力（统一响应、MessagePack、日志、异常处理、HTTP 封装、校验工具、限流、数据库连接、通用模型）。
 - **v0.2.0**：新增认证服务与路由：本地 JWT 校验、标准 OIDC 客户端、SSO 登录/回调/刷新/登出，以及对应的 `access`、`oidc_state` 数据表。
 - **v0.2.3**：通用模型字段补充 `description`；新增同步 JSON 请求 `Requested.post_json_sync`；新增行政区划编码查询 `region_lookup`。
 - **v0.2.4**：元数据发布，无运行时变更——新增 MIT 许可证（`LICENSE`，随 wheel/sdist 分发），打包元数据补充 `License-Expression: MIT` 与 `License-File`，移除 `Private :: Do Not Upload` 分类器，构建依赖提升至 `hatchling>=1.27`（PEP 639），安装文档改为按 tag 从 Git 安装。
+- **v0.3.0**：新增通用 API Key 组件（`api_key` 表、`ApiKeyService`、`/api/v1/apikey` 管理路由与 `require_api_key` 鉴权依赖），支持 Key 哈希存储、`scopes` 权限范围、过期时间、归属隔离与撤销。
 
 
 ## 安装
@@ -72,16 +75,19 @@ uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v
 | `fcw_py_lib.validators` | `validators.py` | 账号、密码、脱敏、Markdown、hex 工具 |
 | `fcw_py_lib.region_lookup` | `region_lookup.py` | 行政区划名称 → GB/T 2260 编码 |
 | `fcw_py_lib.middleware` | `middleware.py` | 限流、可信代理 IP、数据库 session 中间件 |
-| `fcw_py_lib.models` | `models.py`（通用部分） | 通用请求/响应/SSO 模型 |
+| `fcw_py_lib.models` | `models.py`（通用部分） | 通用请求/响应/SSO/API Key 模型 |
 | `fcw_py_lib.api_doc_responses` | `api/_doc_responses.py` | OpenAPI 错误响应文档块 |
 | `fcw_py_lib.settings` | `loadenv.py` | 环境变量读取（保持原变量名） |
 | `fcw_py_lib.service.jwt` | `service/jwt.py` | 本地 access 表令牌校验 `JWTService` |
 | `fcw_py_lib.service.oidc` | `service/oidc.py` | 标准 OIDC/OAuth2 客户端 `OIDCClientService` |
 | `fcw_py_lib.service.sso` | `service/sso.py` | SSO 登录、回调、刷新、登出 `SsoService` |
+| `fcw_py_lib.service.apikey` | `service/apikey.py` | API Key 生成（`fcw-{应用名}-ak-{随机字符串}`）、查询、撤销与校验 `ApiKeyService` |
 | `fcw_py_lib.api.sso` | `api/sso.py` | SSO FastAPI 路由 `/api/v1/sid` 等 |
+| `fcw_py_lib.api.apikey` | `api/apikey.py` | API Key 管理路由 `/api/v1/apikey` 与鉴权依赖 |
 | `fcw_py_lib.database.base` | `database/_base.py` | ORM Base |
 | `fcw_py_lib.database.config` | `database/_config.py` | MySQL 读写分离、session、建表 |
 | `fcw_py_lib.database.access` | `database/accessSQL.py` | `access` 表 `DBAccess` |
+| `fcw_py_lib.database.apikey` | `database/apikey.py` | `api_key` 表 `DBApiKey` |
 | `fcw_py_lib.database.oidc` | `database/oidcSQL.py` | `oidc_state` 表 `DBOIDCState` |
 | `fcw_py_lib.database` | `database/__init__.py` | 数据库公共导出 |
 
@@ -115,7 +121,7 @@ app.add_middleware(RateLimitMiddleware)
 app.add_event_handler("startup", create_tables)
 ```
 
-`create_tables()` 会自动注册并创建 `access`、`oidc_state` 两张表。
+`create_tables()` 会自动注册并创建 `access`、`oidc_state`、`api_key` 三张表。
 
 ### 接入 SSO 路由（v0.2）
 
@@ -146,9 +152,68 @@ jwt_service.verify_token_service(access_token)
 也可以直接使用服务类：
 
 ```python
-from fcw_py_lib.service import JWTService, OIDCClientService, SsoService
-from fcw_py_lib.database import DBAccess, DBOIDCState
+from fcw_py_lib.service import ApiKeyService, JWTService, OIDCClientService, SsoService
+from fcw_py_lib.database import DBAccess, DBApiKey, DBOIDCState
 ```
+
+### API Key（v0.3.0）
+
+#### 接入管理接口
+
+```python
+from fcw_py_lib.api.apikey import router as apikey_router
+
+app.include_router(apikey_router)
+```
+
+提供以下接口（前缀 `/api/v1`，默认复用本地 `access_token` Cookie / Bearer 鉴权）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/apikey` | 创建 API Key，完整明文 `key` 仅在本次响应返回一次 |
+| `GET` | `/apikey` | 列出当前账户的 API Key 元信息 |
+| `GET` | `/apikey/{key_id}` | 查看单个 API Key 元信息 |
+| `POST` | `/apikey/{key_id}/revoke` | 撤销 API Key |
+
+如果业务项目使用自己的登录态，可以在创建路由时注入账户解析依赖：
+
+```python
+from fcw_py_lib.api.apikey import create_apikey_router
+
+app.include_router(create_apikey_router(owner_dependency=my_current_account))
+```
+
+#### 独立鉴权
+
+```python
+from fastapi import Depends
+from fcw_py_lib.api.apikey import create_api_key_dependency, require_api_key
+
+# 默认读取 X-API-Key，并兼容 Authorization: Bearer <key>
+@app.get("/api/v1/items", dependencies=[Depends(require_api_key)])
+async def list_items():
+    ...
+
+# 要求指定 scope，并在路由中拿到 Key 身份信息
+require_read_key = create_api_key_dependency(required_scopes=["read"])
+
+@app.get("/api/v1/profile")
+async def profile(key_info: dict = Depends(require_read_key)):
+    owner_id = key_info["owner_id"]
+    ...
+```
+
+也可以不依赖 FastAPI，直接调用服务：
+
+```python
+from fcw_py_lib.api._services import api_key_service
+
+info = api_key_service.verify_key_service(raw_key, required_scopes=["read"])
+```
+
+Key 格式为 `fcw-{应用名}-ak-{随机字符串}`，应用名默认取规范化后的 `CLIENT_ID`（例如 `FCW-MSG` → `msg`，生成 `fcw-msg-ak-...`），也可以通过环境变量 `API_KEY_APP_NAME` 或 `ApiKeyService(app_name=...)` 显式指定，避免多个 FCW 应用生成的 Key 无法区分。
+
+Key 校验错误码：`ApiKey.Missing`、`ApiKey.Invalid`、`ApiKey.Revoked`、`ApiKey.Disabled`、`ApiKey.Expired`（401），`ApiKey.ScopeDenied`（403）。
 
 ### 行政区划搜索（v0.2.3）
 
@@ -177,6 +242,7 @@ resolve_region_prefix("火星市")  # None
 - CORS：`ALLOW_ORIGINS`
 - Cookie：`COOKIE_PREFIX`、`ROOT_DOMAIN`、`COOKIE_SECURE`
 - SSO/OIDC：`SSO_URL`、`REDIRECT_URL`、`CALLBACK_URL`、`OIDC_ISSUER`、`OIDC_SCOPE`、`OIDC_INTROSPECT_CACHE_TTL`
+- API Key：`API_KEY_APP_NAME`（可选，未设置时使用 `CLIENT_ID`）
 - 管理：`ADMIN_PERMISSION_LIST`
 - COS：`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`、`COS_URL` 等
 

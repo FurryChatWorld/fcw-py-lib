@@ -20,3 +20,7 @@ def test_json_env_defaults():
     assert isinstance(settings.DBPOOL, list)
     assert isinstance(settings.SQL_ENGINE, dict)
     assert isinstance(settings.ALLOW_ORIGINS, list)
+
+
+def test_api_key_app_name_falls_back_to_client_id():
+    assert settings.API_KEY_APP_NAME == "FCW-Test"

@@ -25,6 +25,9 @@ CLIENT_SECRET = os.getenv("CLIENT_SECRET") or ""
 SECRET_KEY = os.getenv("SECRET_KEY") or ""
 SECRET_KEY_PANEL = os.getenv("SECRET_KEY_PANEL") or ""
 
+# API Key 应用名（Key 格式 fcw-{应用名}-ak-{随机字符串}），未配置时回退 CLIENT_ID
+API_KEY_APP_NAME = os.getenv("API_KEY_APP_NAME") or CLIENT_ID
+
 
 def _json_env(name: str, default: Any) -> Any:
     raw = os.getenv(name)
