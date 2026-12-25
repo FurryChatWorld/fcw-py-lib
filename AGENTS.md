@@ -63,7 +63,7 @@ src/fcw_py_lib/
 │   └── sso.py            # SSO 会话编排
 ├── api_response.py       # 统一响应包
 ├── settings.py           # 环境变量
-├── models.py             # 通用 / SSO 模型
+├── models/               # 数据模型包（按模块拆分，docs/ 放响应模型，_config.py 放公共约束）
 ├── middleware.py         # 限流、可信代理、DB session
 └── ...
 tests/                    # pytest 测试
@@ -74,7 +74,7 @@ tests/                    # pytest 测试
 - 纯业务逻辑放 `service/`，不要直接塞进路由。
 - FastAPI 路由放 `api/`，路由只做参数校验、调用 service、返回响应。
 - ORM 模型放 `database/`，一张表一个模块。
-- 通用数据结构放 `models.py`；不要在每个模块重复定义。
+- 通用数据结构放 `models/` 包：按业务模块拆分请求模型，OpenAPI 响应模型与 Envelope 别名放 `models/docs/`，公共校验约束放 `models/_config.py`；不要在每个模块重复定义。`models/__init__.py` 统一再导出全部公开模型，业务代码继续从 `fcw_py_lib.models` 导入。
 
 ## 4. 代码风格
 

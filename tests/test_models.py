@@ -49,6 +49,21 @@ def test_access_model_rejects_invalid_token_length():
         AccessModel(access_token="short", refresh_token="b" * 64, account="user")
 
 
+def test_models_package_reexports_submodules():
+    from fcw_py_lib.models import apikey as apikey_models
+    from fcw_py_lib.models import common as common_models
+    from fcw_py_lib.models import docs as docs_models
+    from fcw_py_lib.models import sso as sso_models
+    from fcw_py_lib.models import webhook as webhook_models
+
+    assert apikey_models.ApiKeyCreateModel is models_module.ApiKeyCreateModel
+    assert common_models.Envelope is models_module.Envelope
+    assert sso_models.AccessModel is models_module.AccessModel
+    assert webhook_models.WebhookCreateModel is models_module.WebhookCreateModel
+    assert docs_models.WebhookDeliveryData is models_module.WebhookDeliveryData
+    assert all(hasattr(models_module, name) for name in models_module.__all__)
+
+
 def test_all_model_fields_have_description():
     """所有公开模型的字段都必须有 description，否则接入方的 OpenAPI 文档会缺字段说明。"""
     missing = [
