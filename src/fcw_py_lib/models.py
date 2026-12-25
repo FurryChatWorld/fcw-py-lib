@@ -148,7 +148,7 @@ class ApiKeyData(BaseModel):
     name: str = Field(..., description="API Key 名称")
     description: Optional[str] = Field(None, description="API Key 备注说明")
     owner_id: str = Field(..., description="归属账户标识")
-    key_prefix: str = Field(..., description="可公开的 Key 前缀，用于定位与展示")
+    key_prefix: str = Field(..., description="可公开的 Key 前缀（fcw-{应用名}-ak），用于展示")
     scopes: list[str] = Field(..., description="权限范围列表")
     is_active: bool = Field(..., description="是否启用")
     is_revoked: bool = Field(..., description="是否已撤销")

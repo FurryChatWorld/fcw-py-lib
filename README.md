@@ -81,7 +81,7 @@ uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v
 | `fcw_py_lib.service.jwt` | `service/jwt.py` | 本地 access 表令牌校验 `JWTService` |
 | `fcw_py_lib.service.oidc` | `service/oidc.py` | 标准 OIDC/OAuth2 客户端 `OIDCClientService` |
 | `fcw_py_lib.service.sso` | `service/sso.py` | SSO 登录、回调、刷新、登出 `SsoService` |
-| `fcw_py_lib.service.apikey` | `service/apikey.py` | API Key 生成、查询、撤销与校验 `ApiKeyService` |
+| `fcw_py_lib.service.apikey` | `service/apikey.py` | API Key 生成（`fcw-{应用名}-ak-{随机字符串}`）、查询、撤销与校验 `ApiKeyService` |
 | `fcw_py_lib.api.sso` | `api/sso.py` | SSO FastAPI 路由 `/api/v1/sid` 等 |
 | `fcw_py_lib.api.apikey` | `api/apikey.py` | API Key 管理路由 `/api/v1/apikey` 与鉴权依赖 |
 | `fcw_py_lib.database.base` | `database/_base.py` | ORM Base |
@@ -211,6 +211,8 @@ from fcw_py_lib.api._services import api_key_service
 info = api_key_service.verify_key_service(raw_key, required_scopes=["read"])
 ```
 
+Key 格式为 `fcw-{应用名}-ak-{随机字符串}`，应用名默认取规范化后的 `CLIENT_ID`（例如 `FCW-MSG` → `msg`，生成 `fcw-msg-ak-...`），也可以通过环境变量 `API_KEY_APP_NAME` 或 `ApiKeyService(app_name=...)` 显式指定，避免多个 FCW 应用生成的 Key 无法区分。
+
 Key 校验错误码：`ApiKey.Missing`、`ApiKey.Invalid`、`ApiKey.Revoked`、`ApiKey.Disabled`、`ApiKey.Expired`（401），`ApiKey.ScopeDenied`（403）。
 
 ### 行政区划搜索（v0.2.3）
@@ -240,6 +242,7 @@ resolve_region_prefix("火星市")  # None
 - CORS：`ALLOW_ORIGINS`
 - Cookie：`COOKIE_PREFIX`、`ROOT_DOMAIN`、`COOKIE_SECURE`
 - SSO/OIDC：`SSO_URL`、`REDIRECT_URL`、`CALLBACK_URL`、`OIDC_ISSUER`、`OIDC_SCOPE`、`OIDC_INTROSPECT_CACHE_TTL`
+- API Key：`API_KEY_APP_NAME`（可选，未设置时使用 `CLIENT_ID`）
 - 管理：`ADMIN_PERMISSION_LIST`
 - COS：`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`、`COS_URL` 等
 

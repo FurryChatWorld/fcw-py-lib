@@ -1,3 +1,4 @@
+import hashlib
 import time
 
 import pytest
@@ -20,13 +21,14 @@ def _create(dao: DBApiKey, db, **overrides):
         "name": "默认 Key",
         "description": "测试",
         "owner_id": "alice",
-        "key_prefix": "fcw_public000001",
-        "key_hash": "a" * 64,
+        "key_prefix": "fcw-test-ak",
         "scopes": ["read", "write"],
         "expires_at": None,
         "created_at": int(time.time()),
     }
     data.update(overrides)
+    if "key_hash" not in data:
+        data["key_hash"] = hashlib.sha256(data["key_prefix"].encode()).hexdigest()
     return dao.create_api_key_sql(db, **data)
 
 
@@ -38,14 +40,15 @@ def test_apikey_create_and_query(db):
     assert created["data"]["scopes"] == ["read", "write"]
     assert "key_hash" not in created["data"]
 
-    result = dao.query_api_key_sql(db, key_prefix="fcw_public000001", owner_id="alice")
+    key_hash = hashlib.sha256(b"fcw-test-ak").hexdigest()
+    result = dao.query_api_key_sql(db, key_hash=key_hash, owner_id="alice")
     assert result["code"] == 200
     data = result["data"]
     assert data["name"] == "默认 Key"
     assert data["scopes"] == ["read", "write"]
     assert data["is_active"] is True
     assert data["is_revoked"] is False
-    assert data["key_hash"] == "a" * 64
+    assert data["key_hash"] == key_hash
 
 
 def test_apikey_query_requires_identifier(db):
@@ -56,21 +59,28 @@ def test_apikey_query_not_found(db):
     assert DBApiKey().query_api_key_sql(db, key_id=999)["code"] == 404
 
 
-def test_apikey_duplicate_prefix_returns_error(db):
+def test_apikey_duplicate_hash_returns_error(db):
     dao = DBApiKey()
-    assert _create(dao, db)["code"] == 200
-    assert _create(dao, db)["code"] == 500
+    assert _create(dao, db, key_hash="a" * 64)["code"] == 200
+    assert _create(dao, db, key_hash="a" * 64)["code"] == 500
+
+
+def test_apikey_same_prefix_allowed_for_multiple_keys(db):
+    dao = DBApiKey()
+    assert _create(dao, db, key_prefix="fcw-test-ak", key_hash="a" * 64)["code"] == 200
+    assert _create(dao, db, key_prefix="fcw-test-ak", key_hash="b" * 64)["code"] == 200
+    assert len(dao.query_api_keys_sql(db, owner_id="alice")["data"]) == 2
 
 
 def test_apikey_list_and_owner_isolation(db):
     dao = DBApiKey()
-    _create(dao, db, key_prefix="fcw_public000001", owner_id="alice")
-    _create(dao, db, key_prefix="fcw_public000002", owner_id="bob")
+    _create(dao, db, key_prefix="fcw-message-ak", key_hash="a" * 64, owner_id="alice")
+    _create(dao, db, key_prefix="fcw-message-ak", key_hash="b" * 64, owner_id="bob")
 
     alice_keys = dao.query_api_keys_sql(db, owner_id="alice")
     assert alice_keys["code"] == 200
     assert len(alice_keys["data"]) == 1
-    assert alice_keys["data"][0]["key_prefix"] == "fcw_public000001"
+    assert alice_keys["data"][0]["key_prefix"] == "fcw-message-ak"
     assert "key_hash" not in alice_keys["data"][0]
 
     assert dao.query_api_keys_sql(db, owner_id="nobody")["data"] == []

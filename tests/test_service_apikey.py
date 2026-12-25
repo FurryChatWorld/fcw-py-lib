@@ -37,13 +37,14 @@ def test_create_key_returns_plaintext_once_and_stores_hash(service_db):
 
     assert result.state == "success"
     raw_key = result.data["key"]
-    assert raw_key.startswith("fcw_")
-    assert raw_key.startswith(result.data["key_prefix"] + "_")
+    assert raw_key.startswith("fcw-test-ak-")
+    assert result.data["key_prefix"] == "fcw-test-ak"
+    assert raw_key.startswith(result.data["key_prefix"] + "-")
     assert result.data["owner_id"] == "alice"
     assert result.data["scopes"] == ["read", "write"]
     assert result.data["expires_at"] is not None
 
-    record = DBApiKey().query_api_key_sql(service_db, key_prefix=result.data["key_prefix"])
+    record = DBApiKey().query_api_key_sql(service_db, key_id=result.data["id"])
     assert record["code"] == 200
     assert record["data"]["key_hash"] != raw_key
     assert len(record["data"]["key_hash"]) == 64
@@ -66,7 +67,10 @@ def test_verify_key_success_and_touch_last_used(service_db):
     assert "key" not in listed.data[0]
 
 
-@pytest.mark.parametrize("raw_key", ["", None, "not-a-key", "fcw_bad", "fcw_public000001", "bad_public000001_secret"])
+@pytest.mark.parametrize(
+    "raw_key",
+    ["", None, "not-a-key", "fcw-test-ak", "fcw-test-ak-short", "fcw-other-ak-" + "a" * 32],
+)
 def test_verify_key_invalid_formats(service_db, raw_key):
     service = ApiKeyService()
     with pytest.raises(HTTPException) as exc:
@@ -82,12 +86,12 @@ def test_verify_key_wrong_secret_and_unknown_prefix(service_db):
     key_prefix = created.data["key_prefix"]
 
     with pytest.raises(HTTPException) as exc:
-        service.verify_key_service(f"{key_prefix}_{'x' * 32}")
+        service.verify_key_service(f"{key_prefix}-{'x' * 32}")
     assert exc.value.status_code == 401
     assert _detail(exc)["code"] == "ApiKey.Invalid"
 
     with pytest.raises(HTTPException) as exc:
-        service.verify_key_service(f"fcw_notexist000_{'x' * 32}")
+        service.verify_key_service(f"fcw-other-ak-{'x' * 32}")
     assert exc.value.status_code == 401
     assert _detail(exc)["code"] == "ApiKey.Invalid"
 
@@ -187,16 +191,26 @@ def test_get_and_revoke_not_found(service_db):
     assert _detail(exc)["code"] == "ApiKey.NotFound"
 
 
-def test_custom_prefix(service_db):
-    service = ApiKeyService(prefix="app")
+def test_custom_app_name(service_db):
+    service = ApiKeyService(app_name="Message")
     created = _create(service)
-    assert created.data["key"].startswith("app_")
-    assert created.data["key_prefix"].startswith("app_")
+    assert created.data["key"].startswith("fcw-message-ak-")
+    assert created.data["key_prefix"] == "fcw-message-ak"
     assert service.verify_key_service(created.data["key"]).state == "success"
 
+    normalized = ApiKeyService(app_name="FCW-MSG")
+    assert normalized.key_prefix == "fcw-msg-ak"
+    assert _create(normalized).data["key"].startswith("fcw-msg-ak-")
+
     with pytest.raises(HTTPException) as exc:
-        ApiKeyService(prefix="fcw").verify_key_service(created.data["key"])
+        ApiKeyService(app_name="other").verify_key_service(created.data["key"])
     assert _detail(exc)["code"] == "ApiKey.Invalid"
+
+
+def test_default_app_name_from_client_id(service_db):
+    service = ApiKeyService()
+    assert service.key_prefix == "fcw-test-ak"
+    assert _create(service).data["key"].startswith("fcw-test-ak-")
 
 
 def test_create_key_requires_account(service_db):

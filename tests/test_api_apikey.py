@@ -20,8 +20,8 @@ class _FakeApiKeyService:
                 "name": data.name,
                 "description": data.description,
                 "owner_id": account,
-                "key_prefix": "fcw_public000001",
-                "key": "fcw_public000001_secret",
+                "key_prefix": "fcw-test-ak",
+                "key": "fcw-test-ak-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "scopes": data.scopes,
                 "is_active": True,
                 "is_revoked": False,
@@ -45,7 +45,7 @@ class _FakeApiKeyService:
                 "name": "测试",
                 "description": None,
                 "owner_id": account,
-                "key_prefix": "fcw_public000001",
+                "key_prefix": "fcw-test-ak",
                 "scopes": [],
                 "is_active": True,
                 "is_revoked": False,
@@ -103,7 +103,7 @@ def test_create_api_key(client):
     assert response.status_code == 200
     body = response.json()
     assert body["state"] == "success"
-    assert body["data"]["key"] == "fcw_public000001_secret"
+    assert body["data"]["key"] == "fcw-test-ak-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     assert body["data"]["scopes"] == ["read"]
     call = fake.calls[0]
     assert call[0] == "create"

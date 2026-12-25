@@ -9,7 +9,7 @@
 ### 新增
 
 - 新增通用 API Key 数据表 `api_key` 与 `DBApiKey`（`fcw_py_lib.database.apikey`）：保存名称、备注、归属 `owner_id`、公开前缀 `key_prefix`、Key 哈希 `key_hash`、`scopes`、启用/撤销状态、过期时间、创建/最近使用/撤销时间；只保存 SHA-256 哈希，不保存明文；提供创建、按条件查询、列表、撤销（校验归属）与更新最近使用时间操作，并注册到 `create_tables()` 与 `fcw_py_lib.database` 导出。
-- 新增 `ApiKeyService`（`fcw_py_lib.service.apikey`）与共享单例 `api_key_service`：生成 `fcw_<prefix>_<secret>` 格式 Key（前缀可配置），支持名称/备注、`scopes` 权限范围、可选 `expires_in` 过期时长、归属隔离的列表/详情/撤销，以及校验流程（格式 → 存在性 → 恒定时间哈希比对 → 撤销/禁用 → 过期 → scopes），校验成功返回通用身份信息 `key_id / owner_id / name / scopes / expires_at` 并按节流间隔更新 `last_used_at`。
+- 新增 `ApiKeyService`（`fcw_py_lib.service.apikey`）与共享单例 `api_key_service`：生成 `fcw-{应用名}-ak-{随机字符串}` 格式 Key（应用名默认取规范化后的 `CLIENT_ID`，可通过环境变量 `API_KEY_APP_NAME` 或构造函数 `app_name` 指定，避免多个 FCW 应用 Key 混淆），支持名称/备注、`scopes` 权限范围、可选 `expires_in` 过期时长、归属隔离的列表/详情/撤销，以及按哈希定位并校验（格式 → 哈希查库 → 恒定时间比对 → 撤销/禁用 → 过期 → scopes），校验成功返回通用身份信息 `key_id / owner_id / name / scopes / expires_at` 并按节流间隔更新 `last_used_at`。
 - 新增 API Key 管理路由（`fcw_py_lib.api.apikey`）：提供 `POST /api/v1/apikey`（完整明文 `key` 仅返回一次）、`GET /api/v1/apikey`、`GET /api/v1/apikey/{key_id}`、`POST /api/v1/apikey/{key_id}/revoke`；默认复用本地 `access_token`（Cookie 或 Bearer）解析当前账户，支持通过 `create_apikey_router(owner_dependency=...)` 替换账户解析依赖。
 - 新增 FastAPI 独立鉴权依赖：`create_api_key_dependency(required_scopes=..., header_name=...)` 与默认 `require_api_key`，默认读取 `X-API-Key` 并兼容 `Authorization: Bearer <key>`；支持返回身份信息供路由注入使用。
 - 新增 API Key 请求/响应模型：`ApiKeyCreateModel`、`ApiKeyData`、`ApiKeyCreatedData`、`ApiKeyRevokeData` 及 `ApiKeyCreateResponse` / `ApiKeyInfoResponse` / `ApiKeyListResponse` / `ApiKeyRevokeResponse` 响应别名。
@@ -19,6 +19,7 @@
 ### 变更
 
 - 项目版本号同步至 `0.3.0`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- `api_key` 表 `key_hash` 改为唯一索引，`key_prefix` 改为应用级公共前缀（不再唯一），校验改为按完整 Key 哈希查库；新增可选环境变量 `API_KEY_APP_NAME`。
 - 更新 `README.md`：补充 v0.3.0 版本说明、模块列表与 API Key 管理/鉴权接入文档。
 
 ## [0.2.4] - 2026-12-16

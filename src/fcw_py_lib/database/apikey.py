@@ -29,8 +29,8 @@ class DBApiKey(Base):
     name = Column(String(64), nullable=False)
     description = Column(String(255), nullable=True)
     owner_id = Column(String(64), nullable=False, index=True)
-    key_prefix = Column(String(32), unique=True, index=True, nullable=False)
-    key_hash = Column(String(64), nullable=False)
+    key_prefix = Column(String(64), index=True, nullable=False)
+    key_hash = Column(String(64), unique=True, index=True, nullable=False)
     scopes = Column(String(512), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     is_revoked = Column(Boolean, default=False, nullable=False)
@@ -110,13 +110,14 @@ class DBApiKey(Base):
         *,
         key_id: Optional[int] = None,
         key_prefix: Optional[str] = None,
+        key_hash: Optional[str] = None,
         owner_id: Optional[str] = None,
         is_revoked: Optional[bool] = None,
         is_active: Optional[bool] = None,
     ):
         """按条件查询单个 API Key 记录，包含内部校验所需的 key_hash。"""
         try:
-            if key_id is None and key_prefix is None and owner_id is None:
+            if key_id is None and key_prefix is None and key_hash is None and owner_id is None:
                 return {
                     "status": "error",
                     "code": 400,
@@ -128,6 +129,7 @@ class DBApiKey(Base):
                 self.__class__,
                 id=key_id,
                 key_prefix=key_prefix,
+                key_hash=key_hash,
                 owner_id=owner_id,
             )
 

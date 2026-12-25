@@ -1,11 +1,13 @@
 import hashlib
 import hmac
+import re
 import time
 from typing import Iterable, Optional
 
 import loguru
 from fastapi import HTTPException, status
 
+from .. import settings
 from ..api_response import ApiResponse
 from ..database.apikey import DBApiKey
 from ..database.config import get_session
@@ -14,41 +16,50 @@ from ..validators import Desensitization, Tools
 
 response = ApiResponse
 
-API_KEY_PREFIX = "fcw"
-KEY_PUBLIC_PART_LENGTH = 12
+KEY_BRAND = "fcw"
+KEY_MARKER = "ak"
 KEY_SECRET_LENGTH = 32
 LAST_USED_UPDATE_INTERVAL = 60
+_DEFAULT_APP_NAME = "app"
 
 
 def _hash_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
+def _normalize_app_name(app_name: str) -> str:
+    """规范化应用名：小写、移除多余的 FCW 前缀、仅保留字母数字与连字符。"""
+    normalized = (app_name or "").strip().lower()
+    if normalized.startswith(f"{KEY_BRAND}-"):
+        normalized = normalized[len(f"{KEY_BRAND}-"):]
+    normalized = re.sub(r"[^a-z0-9-]+", "-", normalized)
+    normalized = re.sub(r"-{2,}", "-", normalized).strip("-")
+    return normalized
+
+
 class ApiKeyService:
     """API Key 通用服务：生成、查询、撤销与校验。"""
 
-    def __init__(self, prefix: str = API_KEY_PREFIX, last_used_update_interval: int = LAST_USED_UPDATE_INTERVAL):
-        self.prefix = prefix
+    def __init__(
+        self,
+        app_name: Optional[str] = None,
+        last_used_update_interval: int = LAST_USED_UPDATE_INTERVAL,
+    ):
+        raw_app_name = settings.API_KEY_APP_NAME if app_name is None else app_name
+        self.app_name = _normalize_app_name(raw_app_name) or _DEFAULT_APP_NAME
+        self.key_prefix = f"{KEY_BRAND}-{self.app_name}-{KEY_MARKER}"
         self.last_used_update_interval = last_used_update_interval
 
     def _generate_key_pair(self) -> tuple[str, str]:
-        public_part = Tools.generate_bit_key(KEY_PUBLIC_PART_LENGTH)
-        key_prefix = f"{self.prefix}_{public_part}"
         secret = Tools.generate_bit_key(KEY_SECRET_LENGTH)
-        return key_prefix, f"{key_prefix}_{secret}"
+        return self.key_prefix, f"{self.key_prefix}-{secret}"
 
-    def _parse_key_prefix(self, raw_key: str) -> Optional[str]:
-        head = f"{self.prefix}_"
+    def _is_valid_key_format(self, raw_key: str) -> bool:
+        head = f"{self.key_prefix}-"
         if not raw_key.startswith(head):
-            return None
-        remainder = raw_key[len(head):]
-        public_part, sep, secret = remainder.partition("_")
-        if not sep or not public_part or not secret:
-            return None
-        # 前缀与密钥均只包含字母数字；额外下划线说明格式非法
-        if "_" in secret or len(public_part) != KEY_PUBLIC_PART_LENGTH:
-            return None
-        return f"{head}{public_part}"
+            return False
+        secret = raw_key[len(head):]
+        return len(secret) == KEY_SECRET_LENGTH and re.fullmatch(r"[A-Za-z0-9]+", secret) is not None
 
     @staticmethod
     def _public_record(record: dict) -> dict:
@@ -70,26 +81,7 @@ class ApiKeyService:
             db_apikey = DBApiKey()
             now = int(time.time())
             expires_at = now + data.expires_in if data.expires_in else None
-
-            key_prefix = ""
-            raw_key = ""
-            for _ in range(5):
-                key_prefix, raw_key = self._generate_key_pair()
-                existing = db_apikey.query_api_key_sql(db, key_prefix=key_prefix)
-                if existing.get("code") == 404:
-                    break
-                if existing.get("code") != 200:
-                    return response.error(
-                        "ApiKey.Create.Error",
-                        "创建 API Key 失败",
-                        code=status.HTTP_400_BAD_REQUEST,
-                    )
-            else:
-                return response.error(
-                    "ApiKey.Create.Error",
-                    "创建 API Key 失败",
-                    code=status.HTTP_400_BAD_REQUEST,
-                )
+            key_prefix, raw_key = self._generate_key_pair()
 
             created = db_apikey.create_api_key_sql(
                 db,
@@ -227,8 +219,7 @@ class ApiKeyService:
                 )
 
             raw_key = raw_key.strip()
-            key_prefix = self._parse_key_prefix(raw_key)
-            if not key_prefix:
+            if not self._is_valid_key_format(raw_key):
                 return response.error(
                     "ApiKey.Invalid",
                     "API Key 无效",
@@ -237,7 +228,8 @@ class ApiKeyService:
 
             db = get_session()
             db_apikey = DBApiKey()
-            result = db_apikey.query_api_key_sql(db, key_prefix=key_prefix)
+            actual_hash = _hash_key(raw_key)
+            result = db_apikey.query_api_key_sql(db, key_hash=actual_hash)
             if result.get("code") == 404:
                 return response.error(
                     "ApiKey.Invalid",
@@ -253,7 +245,6 @@ class ApiKeyService:
 
             record = result["data"]
             expected_hash = record.get("key_hash") or ""
-            actual_hash = _hash_key(raw_key)
             if not expected_hash or not hmac.compare_digest(actual_hash, expected_hash):
                 return response.error(
                     "ApiKey.Invalid",

@@ -101,9 +101,11 @@ def create_apikey_router(
         "/apikey",
         summary="创建 API Key",
         description=(
-            "为当前账户创建 API Key，完整明文 `key` 仅在本次响应中返回一次。\n\n"
+            "为当前账户创建 API Key，完整明文 `key` 仅在本次响应中返回一次，格式为 "
+            "`fcw-{应用名}-ak-{随机字符串}`。\n\n"
             "行为细节：\n"
             "- 数据库只保存 Key 哈希，不保存明文\n"
+            "- 应用名默认取规范化后的 `CLIENT_ID`，也可通过 `API_KEY_APP_NAME` 配置\n"
             "- 支持 `scopes` 权限范围与可选 `expires_in` 过期时长（秒）\n"
             "- 仅需在请求体中传 `name`，`description` / `scopes` / `expires_in` 可选\n\n"
             "返回 data：API Key 元信息 + 仅返回一次的完整 `key`。\n\n"
