@@ -5,7 +5,8 @@ import hmac
 import json
 import re
 import time
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, Optional
 
 import loguru
 from fastapi import HTTPException, status
@@ -17,6 +18,7 @@ from ..database.webhook import DBWebhook, DBWebhookDelivery
 from ..http import Requested
 from ..models import WebhookCreateModel, WebhookUpdateModel
 from ..validators import Desensitization, Tools
+from ..webhook_guard import build_pinned_transport, resolve_webhook_target, webhook_url_rejection_reason
 
 response = ApiResponse
 
@@ -32,12 +34,17 @@ DISPATCH_EVENT_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 ERROR_TEXT_LIMIT = 300
 
 
-def build_webhook_signature(secret: str, timestamp: int | str, body: str | bytes) -> str:
+def build_webhook_signature(
+    secret: str,
+    timestamp: int | str,
+    body: str | bytes,
+    prefix: str = SIGNATURE_PREFIX,
+) -> str:
     """生成 Webhook 请求签名：HMAC-SHA256(secret, ``{timestamp}.{body}``)。"""
     body_bytes = body.encode("utf-8") if isinstance(body, str) else body
     signed_payload = f"{timestamp}.".encode("utf-8") + body_bytes
     digest = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
-    return f"{SIGNATURE_PREFIX}{digest}"
+    return f"{prefix}{digest}"
 
 
 def verify_webhook_signature(
@@ -48,6 +55,7 @@ def verify_webhook_signature(
     *,
     tolerance: Optional[int] = None,
     now: Optional[int] = None,
+    prefix: str = SIGNATURE_PREFIX,
 ) -> bool:
     """校验 Webhook 签名与时间戳，默认按 ``WEBHOOK_SIGNATURE_TOLERANCE`` 防重放。"""
     if tolerance is None:
@@ -60,12 +68,205 @@ def verify_webhook_signature(
         current = int(time.time() if now is None else now)
         if abs(current - timestamp_value) > tolerance:
             return False
-    expected = build_webhook_signature(secret, timestamp_value, body)
+    expected = build_webhook_signature(secret, timestamp_value, body, prefix=prefix)
     return hmac.compare_digest(expected, str(signature or ""))
 
 
 def _generate_secret() -> str:
     return f"{WEBHOOK_SECRET_PREFIX}{Tools.generate_bit_key(WEBHOOK_SECRET_LENGTH)}"
+
+
+@dataclass(frozen=True)
+class WebhookFormat:
+    """Webhook 请求格式配置，用于适配不同项目的请求头与载荷约定。
+
+    默认值保持 FCW 通用格式（``X-FCW-*`` 请求头、``created_at`` 载荷字段），
+    旧项目可自定义为 ``X-UGC-*`` 请求头与 ``timestamp`` 字段等。
+    """
+
+    signature_header: str = SIGNATURE_HEADER
+    timestamp_header: str = TIMESTAMP_HEADER
+    event_header: Optional[str] = EVENT_HEADER
+    delivery_header: Optional[str] = DELIVERY_HEADER
+    signature_prefix: str = SIGNATURE_PREFIX
+    timestamp_field: str = "created_at"
+    user_agent: Optional[str] = WEBHOOK_USER_AGENT
+    payload_builder: Optional[Callable[[str, int, Any], Any]] = None
+
+    def build_payload(self, event: str, timestamp: int, data: Any) -> Any:
+        """构造 JSON 载荷。"""
+        if self.payload_builder is not None:
+            return self.payload_builder(event, timestamp, data)
+        return {
+            "event": event,
+            self.timestamp_field: timestamp,
+            "data": data,
+        }
+
+    def build_headers(
+        self,
+        *,
+        event: str,
+        timestamp: int,
+        body: str | bytes,
+        secret: Optional[str] = None,
+        delivery_id: Optional[int] = None,
+    ) -> dict[str, str]:
+        """构造请求头；未提供 secret 时不附加签名头。"""
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.user_agent:
+            headers["User-Agent"] = self.user_agent
+        if self.event_header:
+            headers[self.event_header] = event
+        headers[self.timestamp_header] = str(timestamp)
+        if self.delivery_header and delivery_id is not None:
+            headers[self.delivery_header] = str(delivery_id)
+        if secret:
+            headers[self.signature_header] = build_webhook_signature(
+                secret,
+                timestamp,
+                body,
+                prefix=self.signature_prefix,
+            )
+        return headers
+
+
+class WebhookSender:
+    """无数据库依赖的 Webhook 事件发送器。
+
+    支持自定义请求头/载荷格式、重试与可选的 SSRF 防护（发送前解析并校验公网地址，
+    固定连接已校验 IP，防 DNS rebinding）。
+    """
+
+    def __init__(
+        self,
+        timeout: Optional[float] = None,
+        max_attempts: Optional[int] = None,
+        retry_backoff: Optional[float] = None,
+        *,
+        format: Optional[WebhookFormat] = None,
+        ssrf_protect: bool = False,
+        allowed_domains: Optional[Iterable[str]] = None,
+        retry_all_failures: bool = False,
+        body_keyword: str = "data",
+    ):
+        self.timeout = settings.WEBHOOK_TIMEOUT if timeout is None else timeout
+        raw_attempts = settings.WEBHOOK_MAX_ATTEMPTS if max_attempts is None else max_attempts
+        self.max_attempts = max(1, int(raw_attempts))
+        raw_backoff = settings.WEBHOOK_RETRY_BACKOFF if retry_backoff is None else retry_backoff
+        self.retry_backoff = max(0.0, float(raw_backoff))
+        self.format = format or WebhookFormat()
+        self.ssrf_protect = bool(ssrf_protect)
+        self.allowed_domains = tuple(allowed_domains) if allowed_domains is not None else None
+        self.retry_all_failures = bool(retry_all_failures)
+        if body_keyword not in ("data", "content"):
+            raise ValueError("body_keyword 仅支持 data 或 content")
+        self.body_keyword = body_keyword
+
+    @staticmethod
+    def _parse_response_result(result: Any) -> tuple[Optional[int], Optional[str], bool]:
+        """解析 ``Requested.post(return_response=True)`` 返回值，得到响应码/错误/是否成功。"""
+        if hasattr(result, "is_success") and hasattr(result, "status_code"):
+            response_code = int(result.status_code)
+            if result.is_success:
+                return response_code, None, True
+            response_text = str(getattr(result, "text", "") or "")[:ERROR_TEXT_LIMIT]
+            error = f"HTTP {response_code}: {response_text}" if response_text else f"HTTP {response_code}"
+            return response_code, error, False
+        if isinstance(result, dict):
+            raw_code = result.get("status_code")
+            try:
+                response_code = int(raw_code) if raw_code is not None else None
+            except (TypeError, ValueError):
+                response_code = None
+            return response_code, str(result.get("message") or "请求失败"), False
+        return None, "未知响应", False
+
+    async def send(
+        self,
+        url: str,
+        event: str,
+        data: Any,
+        *,
+        secret: Optional[str] = None,
+        timestamp: Optional[int] = None,
+        delivery_id: Optional[int] = None,
+    ) -> dict:
+        """向指定回调地址发送一条事件并返回投递结果。"""
+        now = int(time.time() if timestamp is None else timestamp)
+        body_obj = self.format.build_payload(event, now, data)
+        body = json.dumps(body_obj, ensure_ascii=False, separators=(",", ":"), default=str)
+        headers = self.format.build_headers(
+            event=event,
+            timestamp=now,
+            body=body,
+            secret=secret,
+            delivery_id=delivery_id,
+        )
+
+        target = None
+        if self.ssrf_protect:
+            reason, target = resolve_webhook_target(url, allowed_domains=self.allowed_domains)
+            if reason or target is None:
+                loguru.logger.warning(
+                    f"[WebhookSender] 回调地址不安全，跳过发送: event={event}, reason={reason}"
+                )
+                return {
+                    "status": "failed",
+                    "attempts": 0,
+                    "response_code": None,
+                    "error": f"回调地址不安全: {reason}",
+                    "timestamp": now,
+                }
+
+        attempts = 0
+        response_code: Optional[int] = None
+        error: Optional[str] = None
+        succeeded = False
+        for attempt in range(1, self.max_attempts + 1):
+            attempts = attempt
+            result: Any = None
+            try:
+                kwargs: dict[str, Any] = {
+                    self.body_keyword: body,
+                    "headers": headers,
+                    "timeout": self.timeout,
+                    "return_response": True,
+                }
+                if target is not None:
+                    kwargs["transport"] = build_pinned_transport(target)
+                result = await Requested.post(url, **kwargs)
+            except Exception as e:
+                response_code = None
+                error = f"请求异常: {str(e)}"
+
+            if result is not None:
+                response_code, error, succeeded = self._parse_response_result(result)
+                if succeeded:
+                    break
+
+            if self.retry_all_failures:
+                retryable = not succeeded
+            else:
+                retryable = (
+                    response_code is None
+                    or response_code in (408, 429)
+                    or response_code >= 500
+                )
+            if not retryable:
+                break
+            if attempt < self.max_attempts and self.retry_backoff > 0:
+                await asyncio.sleep(self.retry_backoff * (2 ** (attempt - 1)))
+
+        final_status = "success" if succeeded else "failed"
+        error_text = error[:1000] if error else None
+        return {
+            "status": final_status,
+            "attempts": attempts,
+            "response_code": response_code,
+            "error": error_text,
+            "timestamp": now,
+        }
 
 
 class WebhookService:
@@ -76,12 +277,31 @@ class WebhookService:
         timeout: Optional[float] = None,
         max_attempts: Optional[int] = None,
         retry_backoff: Optional[float] = None,
+        *,
+        webhook_format: Optional[WebhookFormat] = None,
+        ssrf_protect: bool = False,
+        allowed_domains: Optional[Iterable[str]] = None,
+        retry_all_failures: bool = False,
+        body_keyword: str = "data",
     ):
         self.timeout = settings.WEBHOOK_TIMEOUT if timeout is None else timeout
         raw_attempts = settings.WEBHOOK_MAX_ATTEMPTS if max_attempts is None else max_attempts
         self.max_attempts = max(1, int(raw_attempts))
         raw_backoff = settings.WEBHOOK_RETRY_BACKOFF if retry_backoff is None else retry_backoff
         self.retry_backoff = max(0.0, float(raw_backoff))
+        self.webhook_format = webhook_format or WebhookFormat()
+        self.ssrf_protect = bool(ssrf_protect)
+        self.allowed_domains = tuple(allowed_domains) if allowed_domains is not None else None
+        self._sender = WebhookSender(
+            timeout=self.timeout,
+            max_attempts=self.max_attempts,
+            retry_backoff=self.retry_backoff,
+            format=self.webhook_format,
+            ssrf_protect=self.ssrf_protect,
+            allowed_domains=self.allowed_domains,
+            retry_all_failures=retry_all_failures,
+            body_keyword=body_keyword,
+        )
 
     @staticmethod
     def _matches_event(subscribed_events: list[str], event: str) -> bool:
@@ -92,6 +312,11 @@ class WebhookService:
                 return True
         return False
 
+    def _url_rejection_reason(self, url: str) -> Optional[str]:
+        if not self.ssrf_protect:
+            return None
+        return webhook_url_rejection_reason(url, allowed_domains=self.allowed_domains)
+
     def create_webhook_service(self, account: str, data: WebhookCreateModel):
         """为指定账户创建 Webhook 订阅，签名密钥仅在创建响应返回。"""
         try:
@@ -99,6 +324,14 @@ class WebhookService:
                 return response.error(
                     "Webhook.Create.Error",
                     "创建 Webhook 失败",
+                    code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            reason = self._url_rejection_reason(data.url)
+            if reason:
+                return response.error(
+                    "Webhook.Url.Invalid",
+                    f"Webhook 回调地址不安全：{reason}",
                     code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -202,6 +435,15 @@ class WebhookService:
                     "没有可更新的字段",
                     code=status.HTTP_400_BAD_REQUEST,
                 )
+
+            if "url" in updates and updates["url"] is not None:
+                reason = self._url_rejection_reason(updates["url"])
+                if reason:
+                    return response.error(
+                        "Webhook.Url.Invalid",
+                        f"Webhook 回调地址不安全：{reason}",
+                        code=status.HTTP_400_BAD_REQUEST,
+                    )
 
             db = get_session()
             result = DBWebhook().update_webhook_sql(
@@ -527,73 +769,19 @@ class WebhookService:
         timestamp: int,
     ) -> dict:
         """执行单条 Webhook 投递（含重试），并回写投递记录。"""
-        body_obj = {
-            "event": event,
-            "created_at": timestamp,
-            "data": data,
-        }
-        body = json.dumps(body_obj, ensure_ascii=False, separators=(",", ":"), default=str)
-        headers = {
-            "Content-Type": "application/json",
-            "User-Agent": WEBHOOK_USER_AGENT,
-            EVENT_HEADER: event,
-            TIMESTAMP_HEADER: str(timestamp),
-            DELIVERY_HEADER: str(delivery_id),
-            SIGNATURE_HEADER: build_webhook_signature(webhook["secret"], timestamp, body),
-        }
-
-        attempts = 0
-        response_code: Optional[int] = None
-        error: Optional[str] = None
-        succeeded = False
-        for attempt in range(1, self.max_attempts + 1):
-            attempts = attempt
-            result: Any = None
-            try:
-                result = await Requested.post(
-                    webhook["url"],
-                    data=body,
-                    headers=headers,
-                    timeout=self.timeout,
-                    return_response=True,
-                )
-            except Exception as e:
-                response_code = None
-                error = f"请求异常: {str(e)}"
-
-            if result is not None:
-                if hasattr(result, "is_success") and hasattr(result, "status_code"):
-                    response_code = int(result.status_code)
-                    if result.is_success:
-                        succeeded = True
-                        error = None
-                        break
-                    response_text = str(getattr(result, "text", "") or "")[:ERROR_TEXT_LIMIT]
-                    error = f"HTTP {response_code}: {response_text}" if response_text else f"HTTP {response_code}"
-                elif isinstance(result, dict):
-                    raw_code = result.get("status_code")
-                    try:
-                        response_code = int(raw_code) if raw_code is not None else None
-                    except (TypeError, ValueError):
-                        response_code = None
-                    error = str(result.get("message") or "请求失败")
-                else:
-                    response_code = None
-                    error = "未知响应"
-
-            retryable = (
-                response_code is None
-                or response_code in (408, 429)
-                or response_code >= 500
-            )
-            if not retryable:
-                break
-            if attempt < self.max_attempts and self.retry_backoff > 0:
-                await asyncio.sleep(self.retry_backoff * (2 ** (attempt - 1)))
-
-        final_status = "success" if succeeded else "failed"
+        result = await self._sender.send(
+            webhook["url"],
+            event,
+            data,
+            secret=webhook.get("secret"),
+            timestamp=timestamp,
+            delivery_id=delivery_id,
+        )
+        final_status = result["status"]
+        attempts = int(result.get("attempts") or 0)
+        response_code = result.get("response_code")
+        error_text = result.get("error")
         completed_at = int(time.time())
-        error_text = error[:1000] if error else None
         updated = DBWebhookDelivery().update_delivery_sql(
             db,
             delivery_id=delivery_id,
@@ -620,7 +808,7 @@ class WebhookService:
                 "completed_at": completed_at,
             }
 
-        log_method = loguru.logger.info if succeeded else loguru.logger.warning
+        log_method = loguru.logger.info if final_status == "success" else loguru.logger.warning
         log_method(
             f"[WebhookService] _deliver_webhook - 投递结束: webhook_id={webhook['id']}, "
             f"event={event}, delivery_id={delivery_id}, status={final_status}, "
@@ -630,6 +818,8 @@ class WebhookService:
 
 
 __all__ = [
+    "WebhookFormat",
+    "WebhookSender",
     "WebhookService",
     "build_webhook_signature",
     "verify_webhook_signature",

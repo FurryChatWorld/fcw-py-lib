@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import re
 import time
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 import loguru
 from fastapi import HTTPException, status
@@ -11,6 +11,12 @@ from .. import settings
 from ..api_response import ApiResponse
 from ..database.apikey import DBApiKey
 from ..database.config import get_session
+from ..database.legacy_apikey import (
+    API_KEY_PREFIX,
+    DBLegacyApiKey,
+    LegacyApiKeyModel,
+    generate_api_key,
+)
 from ..models import ApiKeyCreateModel
 from ..validators import Desensitization, Tools
 
@@ -323,6 +329,275 @@ class ApiKeyService:
             raise
         except Exception as e:
             loguru.logger.exception(f"[ApiKeyService] verify_key_service - 异常: {e}")
+            return response.error(
+                "Internal Server Error",
+                "服务器内部错误",
+                code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class LegacyApiKeyService:
+    """旧版 ``api_keys`` 表兼容服务。
+
+    适用于沿用 ``fcw-ak-{随机串}``（SHA-256 摘要、12 位前缀）、按 ``account``
+    归属、需要 ``rotate`` 语义的既有项目（如 UGC）。新项目请优先使用
+    :class:`ApiKeyService`（``api_key`` 表、PBKDF2、scopes）。
+    """
+
+    def __init__(self, key_generator: Optional[Callable[[], str]] = None):
+        self.key_generator = key_generator or generate_api_key
+        self.key_prefix = API_KEY_PREFIX
+
+    def _generate_key(self) -> str:
+        raw_key = self.key_generator()
+        if not isinstance(raw_key, str) or not raw_key.startswith(self.key_prefix):
+            raise ValueError(f"API Key 生成器必须返回 {self.key_prefix} 开头的字符串")
+        return raw_key
+
+    @staticmethod
+    def _public_data(data: dict, api_key: Optional[str] = None, notice: Optional[str] = None) -> dict:
+        result = {
+            "id": data.get("id"),
+            "key_prefix": data.get("key_prefix"),
+            "account": data.get("account"),
+            "name": data.get("name"),
+            "is_revoked": data.get("is_revoked"),
+            "created_at": data.get("created_at"),
+            "rotated_at": data.get("rotated_at"),
+            "revoked_at": data.get("revoked_at"),
+            "last_used_at": data.get("last_used_at"),
+            "expired_at": data.get("expired_at"),
+        }
+        if api_key is not None:
+            result["api_key"] = api_key
+        if notice is not None:
+            result["notice"] = notice
+        return result
+
+    def create_api_key_service(
+        self,
+        account: str,
+        name: Optional[str] = None,
+        expired_at: Optional[int] = None,
+    ):
+        """为指定账号创建旧格式 API Key，明文仅在本次响应返回。"""
+        loguru.logger.info(f"[LegacyApiKeyService] create_api_key_service - 创建 API Key: account={account}")
+        try:
+            if expired_at is not None and int(expired_at) <= int(time.time()):
+                loguru.logger.warning("[LegacyApiKeyService] create_api_key_service - 过期时间已过")
+                return response.error(
+                    "APIKey.Create.ExpiredAt.Invalid",
+                    "过期时间必须晚于当前时间",
+                    code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            api_key = self._generate_key()
+            model = LegacyApiKeyModel(
+                account=account,
+                name=name,
+                expired_at=int(expired_at) if expired_at is not None else None,
+            )
+
+            db_next = get_session()
+            value = DBLegacyApiKey().create_api_key_sql(db_next, model, api_key)
+            if value.get("code") != 200:
+                return response.error(
+                    "APIKey.Create.Failure",
+                    "创建 API Key 失败",
+                    code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+            loguru.logger.info(
+                f"[LegacyApiKeyService] create_api_key_service - 创建成功: id={value['data']['id']}"
+            )
+            return response.success(
+                "API Key 创建成功",
+                data=self._public_data(
+                    value["data"],
+                    api_key=api_key,
+                    notice="api_key 仅本次返回明文，请立即保存；后续查询只返回前缀",
+                ),
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            loguru.logger.exception("[LegacyApiKeyService] create_api_key_service - 服务器内部错误")
+            return response.error(
+                "Internal Server Error",
+                "服务器内部错误",
+                code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def list_api_keys_service(self, account: str):
+        """列出当前账号创建的 API Key（不含明文）。"""
+        try:
+            db_next = get_session()
+            value = DBLegacyApiKey().list_api_keys_sql(db_next, account=account)
+            if value.get("code") != 200:
+                return response.error(
+                    "APIKey.List.Error",
+                    "API Key 列表查询失败",
+                    code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+            items = [self._public_data(row) for row in (value.get("data") or [])]
+            return response.success(
+                "API Key 列表查询成功",
+                data={"total": len(items), "items": items},
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            loguru.logger.exception("[LegacyApiKeyService] list_api_keys_service - 服务器内部错误")
+            return response.error(
+                "Internal Server Error",
+                "服务器内部错误",
+                code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def revoke_api_key_service(self, key_id: int, account: str):
+        """撤销指定 API Key（仅创建者账号可操作），撤销后立即失效。"""
+        loguru.logger.info(
+            f"[LegacyApiKeyService] revoke_api_key_service - 撤销 API Key: id={key_id}, account={account}"
+        )
+        try:
+            db_next = get_session()
+            value = DBLegacyApiKey().revoke_api_key_sql(db_next, key_id=key_id, account=account)
+
+            if value.get("code") == 404:
+                return response.error(
+                    "APIKey.Revoke.NotFound",
+                    "未找到可撤销的 API Key",
+                    code=status.HTTP_404_NOT_FOUND,
+                )
+            if value.get("code") != 200:
+                return response.error(
+                    "APIKey.Revoke.Failure",
+                    "撤销 API Key 失败",
+                    code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+            loguru.logger.info(f"[LegacyApiKeyService] revoke_api_key_service - 撤销成功: id={key_id}")
+            return response.success(
+                "API Key 撤销成功",
+                data=self._public_data(value["data"]),
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            loguru.logger.exception("[LegacyApiKeyService] revoke_api_key_service - 服务器内部错误")
+            return response.error(
+                "Internal Server Error",
+                "服务器内部错误",
+                code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def rotate_api_key_service(self, key_id: int, account: str):
+        """轮换指定 API Key（仅创建者账号可操作），旧 Key 立即失效，新明文仅本次返回。"""
+        loguru.logger.info(
+            f"[LegacyApiKeyService] rotate_api_key_service - 轮换 API Key: id={key_id}, account={account}"
+        )
+        try:
+            db = DBLegacyApiKey()
+            db_next = get_session()
+
+            current = db.query_api_key_by_id_sql(db_next, key_id=key_id, account=account, is_revoked=False)
+            if current.get("code") == 404:
+                return response.error(
+                    "APIKey.Rotate.NotFound",
+                    "未找到可轮换的 API Key",
+                    code=status.HTTP_404_NOT_FOUND,
+                )
+            if current.get("code") != 200:
+                return response.error(
+                    "APIKey.Rotate.Failure",
+                    "轮换 API Key 失败",
+                    code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+            expired_at = current["data"].get("expired_at")
+            if expired_at is not None and int(expired_at) <= int(time.time()):
+                return response.error(
+                    "APIKey.Rotate.Expired",
+                    "API Key 已过期，请重新创建",
+                    code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            api_key = self._generate_key()
+            value = db.rotate_api_key_sql(db_next, key_id=key_id, account=account, new_api_key=api_key)
+            if value.get("code") == 404:
+                return response.error(
+                    "APIKey.Rotate.NotFound",
+                    "未找到可轮换的 API Key",
+                    code=status.HTTP_404_NOT_FOUND,
+                )
+            if value.get("code") != 200:
+                return response.error(
+                    "APIKey.Rotate.Failure",
+                    "轮换 API Key 失败",
+                    code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+            loguru.logger.info(f"[LegacyApiKeyService] rotate_api_key_service - 轮换成功: id={key_id}")
+            return response.success(
+                "API Key 轮换成功",
+                data=self._public_data(
+                    value["data"],
+                    api_key=api_key,
+                    notice="api_key 仅本次返回明文，请立即保存；旧 Key 已立即失效",
+                ),
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            loguru.logger.exception("[LegacyApiKeyService] rotate_api_key_service - 服务器内部错误")
+            return response.error(
+                "Internal Server Error",
+                "服务器内部错误",
+                code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def verify_api_key_service(self, api_key: str) -> dict:
+        """校验 X-API-Key，成功返回归属账号等信息，失败抛 401。"""
+        if not api_key:
+            response.error(
+                "APIKey.Verify.Missing",
+                "缺少 API Key",
+                code=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        try:
+            db = DBLegacyApiKey()
+            db_next = get_session()
+            value = db.query_api_key_by_hash_sql(db_next, api_key=api_key, is_revoked=False)
+
+            if value.get("code") != 200:
+                loguru.logger.warning("[LegacyApiKeyService] verify_api_key_service - API Key 无效")
+                response.error(
+                    "APIKey.Verify.Failure",
+                    "API Key 无效或已撤销",
+                    code=status.HTTP_401_UNAUTHORIZED,
+                )
+
+            data = value["data"]
+            expired_at = data.get("expired_at")
+            if expired_at is not None and int(expired_at) <= int(time.time()):
+                loguru.logger.warning(
+                    f"[LegacyApiKeyService] verify_api_key_service - API Key 已过期: id={data.get('id')}"
+                )
+                response.error(
+                    "APIKey.Verify.Expired",
+                    "API Key 已过期",
+                    code=status.HTTP_401_UNAUTHORIZED,
+                )
+
+            db.touch_api_key_sql(db_next, key_id=data["id"])
+            loguru.logger.debug(f"[LegacyApiKeyService] verify_api_key_service - 校验通过: id={data.get('id')}")
+            return data
+        except HTTPException:
+            raise
+        except Exception:
+            loguru.logger.exception("[LegacyApiKeyService] verify_api_key_service - 服务器内部错误")
             return response.error(
                 "Internal Server Error",
                 "服务器内部错误",
