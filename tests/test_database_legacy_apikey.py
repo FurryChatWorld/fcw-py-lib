@@ -27,6 +27,15 @@ def _create(dao: DBLegacyApiKey, db, account: str = "alice", api_key: str | None
     return dao.create_api_key_sql(db, LegacyApiKeyModel(account=account, name="默认 Key"), key), key
 
 
+def test_sha256_digest_matches_known_vectors_and_hashlib():
+    import hashlib
+
+    from fcw_py_lib.database.legacy_apikey import _sha256_digest
+
+    for raw in [b"", b"abc", b"a" * 55, b"a" * 56, b"a" * 64, b"a" * 1000]:
+        assert _sha256_digest(raw) == hashlib.sha256(raw).hexdigest()
+
+
 def test_generate_and_hash_legacy_api_key():
     first = generate_api_key()
     second = generate_api_key()
