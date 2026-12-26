@@ -150,28 +150,41 @@ class Tools:
         )
 
     @staticmethod
-    def sanitize_md_content(md_text: str) -> str:
+    def sanitize_md_content(
+        md_text: str,
+        *,
+        allowed_tags: Optional[Iterable[str]] = None,
+        allowed_attributes: Optional[dict[str, Iterable[str]]] = None,
+        allowed_protocols: Optional[Iterable[str]] = None,
+    ) -> str:
+        """清洗 Markdown/HTML 内容，默认剔除脚本、事件属性与 ``class`` / ``id`` / ``style``。
+
+        可通过 ``allowed_tags`` / ``allowed_attributes`` / ``allowed_protocols`` 覆盖默认白名单。
+        """
         if not md_text:
             return ""
-        allowed_tags = [
+        tags = list(allowed_tags) if allowed_tags is not None else [
             "p", "br", "strong", "em", "b", "i", "u", "s", "del", "ins",
             "h1", "h2", "h3", "h4", "h5", "h6",
             "ul", "ol", "li", "blockquote", "pre", "code", "hr",
             "table", "thead", "tbody", "tr", "th", "td",
             "a", "img", "span", "div", "sup", "sub",
         ]
-        allowed_attrs = {
-            "a": ["href", "title", "target", "rel"],
-            "img": ["src", "alt", "title", "width", "height"],
-            "td": ["colspan", "rowspan"],
-            "th": ["colspan", "rowspan"],
-            "*": ["class", "id", "style"],
-        }
+        if allowed_attributes is not None:
+            attributes = {tag: list(attrs) for tag, attrs in allowed_attributes.items()}
+        else:
+            attributes = {
+                "a": ["href", "title", "target", "rel"],
+                "img": ["src", "alt", "title", "width", "height"],
+                "td": ["colspan", "rowspan"],
+                "th": ["colspan", "rowspan"],
+            }
+        protocols = list(allowed_protocols) if allowed_protocols is not None else ["http", "https", "mailto", "ftp"]
         return bleach.clean(
             md_text,
-            tags=allowed_tags,
-            attributes=allowed_attrs,
-            protocols=["http", "https", "mailto", "ftp"],
+            tags=tags,
+            attributes=attributes,
+            protocols=protocols,
             strip=True,
             strip_comments=True,
         )

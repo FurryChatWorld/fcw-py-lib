@@ -15,6 +15,7 @@ class Requested:
         *,
         json: Any = None,
         data: Any = None,
+        content: Any = None,
         files: Optional[dict] = None,
         params: Optional[dict] = None,
         headers: Optional[dict] = None,
@@ -23,22 +24,37 @@ class Requested:
         follow_redirects: bool = False,
         verify: bool = True,
         proxy: Optional[str] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
         return_response: bool = False,
     ):
+        """封装的异步 POST 请求。
+
+        ``content`` 用于发送原始字节/字符串请求体（如 Webhook 签名场景），
+        与 ``json`` / ``data`` 互斥；``transport`` 可注入自定义 httpx 传输层
+        （如固定连接 IP 的 SSRF 防护传输层），提供时不再传递 ``verify`` / ``proxy``。
+        """
         if json is not None and data is not None:
             raise ValueError("`json` and `data` can not be both provided")
+        if content is not None and (json is not None or data is not None):
+            raise ValueError("`content` can not be used with `json` or `data`")
 
         try:
-            async with httpx.AsyncClient(
-                timeout=timeout,
-                follow_redirects=follow_redirects,
-                verify=verify,
-                proxy=proxy,
-            ) as client:
+            client_kwargs: dict[str, Any] = {
+                "timeout": timeout,
+                "follow_redirects": follow_redirects,
+            }
+            if transport is not None:
+                client_kwargs["transport"] = transport
+            else:
+                client_kwargs["verify"] = verify
+                client_kwargs["proxy"] = proxy
+
+            async with httpx.AsyncClient(**client_kwargs) as client:
                 response = await client.post(
                     url,
                     json=json,
                     data=data,
+                    content=content,
                     files=files,
                     params=params,
                     headers=headers,

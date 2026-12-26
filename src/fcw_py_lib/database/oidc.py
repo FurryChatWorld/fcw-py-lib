@@ -35,6 +35,7 @@ class DBOIDCState(Base):
             db.rollback()
             return {"status": "error", "code": 500, "message": f"[oidc_state数据库] 出现错误: {str(e)}"}
 
+    @use_writer
     def query_state_sql(self, db, state: str):
         """查询 OIDC 登录状态记录"""
         try:

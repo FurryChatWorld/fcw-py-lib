@@ -5,7 +5,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.4.1`
+- 版本：`0.5.0`
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
@@ -19,6 +19,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - **v0.3.0**：新增通用 API Key 组件（`api_key` 表、`ApiKeyService`、`/api/v1/apikey` 管理路由与 `require_api_key` 鉴权依赖），支持 Key 哈希存储、`scopes` 权限范围、过期时间、归属隔离与撤销。
 - **v0.4.0**：新增通用 Webhook 组件（`webhook` / `webhook_delivery` 表、`WebhookService`、`/api/v1/webhook` 管理路由），支持事件通配订阅、HMAC-SHA256 签名、失败重试、测试投递与投递记录查询。
 - **v0.4.1**：将单文件 `fcw_py_lib.models` 拆分为 `models/` 包（按模块拆分请求模型，响应模型归入 `docs/`，公共约束归入 `_config.py`），保持 `from fcw_py_lib.models import ...` 兼容。
+- **v0.5.0**：新增 422 错误脱敏处理器、`Requested.post` 的 `content` / `transport` 参数、`SsoService` 账户解析回调与 `create_sso_router` 自定义服务注入、Markdown 清洗白名单配置、`SecurityHeadersMiddleware` / `BodySizeLimitMiddleware` 与 `MAX_REQUEST_BODY_BYTES`；`sanitize_md_content` 默认移除 `class` / `id` / `style`，`COOKIE_SECURE` 空值按未配置处理，`DBAccess` / `DBOIDCState` 查询补充 `@use_writer`。
 
 
 ## 安装
@@ -27,13 +28,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 
 ```bash
 # 基础能力
-pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"
+pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
 
 # 按需安装可选依赖
-pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"
-pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"  # 认证服务，自动包含 http + db
-pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"
-pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"
+pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
+pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"  # 认证服务，自动包含 http + db
+pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
+pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
 ```
 
 用 uv 的项目推荐写进 `pyproject.toml`，让 `uv.lock` 锁定 commit：
@@ -43,7 +44,7 @@ pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.
 dependencies = ["fcw-py-lib[all]"]
 
 [tool.uv.sources]
-fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.4.1" }
+fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.5.0" }
 ```
 
 ```bash
@@ -53,12 +54,12 @@ uv sync
 也可以用 `uv add` 直接添加（会自动写入上面的 `[tool.uv.sources]`）：
 
 ```bash
-uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.4.1"
+uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
 ```
 
 约定：
 
-- **始终按 tag 固定版本**（如 `@v0.4.1`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
+- **始终按 tag 固定版本**（如 `@v0.5.0`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
 - 需要离线或内网构建时，可先 `uv build` 出 wheel，再用 `path` 源引用本地产物。
 - 运行环境要求 Python >= 3.10。
 
@@ -71,12 +72,12 @@ uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v
 | `fcw_py_lib.msgpack_codec` | `msgpack_codec.py` | MessagePack / bytes 编解码 |
 | `fcw_py_lib.auto_bytes` | `auto_bytes.py` | `@auto_bytes_response`、`HexBytes` |
 | `fcw_py_lib.context` | `context.py` | trace_id 上下文与 loguru 配置 |
-| `fcw_py_lib.exception_handlers` | `exception_handlers.py` | 422 / HTTPException 统一处理 |
+| `fcw_py_lib.exception_handlers` | `exception_handlers.py` | 422（含脱敏版）/ HTTPException 统一处理 |
 | `fcw_py_lib.http` | `requests.py` | httpx 异步/同步请求封装 |
 | `fcw_py_lib.jwt_auth` | `jwtAuth.py` | JWT 校验 |
 | `fcw_py_lib.validators` | `validators.py` | 账号、密码、脱敏、Markdown、hex 工具 |
 | `fcw_py_lib.region_lookup` | `region_lookup.py` | 行政区划名称 → GB/T 2260 编码 |
-| `fcw_py_lib.middleware` | `middleware.py` | 限流、可信代理 IP、数据库 session 中间件 |
+| `fcw_py_lib.middleware` | `middleware.py` | 限流、可信代理 IP、数据库 session、安全响应头与请求体上限中间件 |
 | `fcw_py_lib.models` | `models/`（原 `models.py` 拆分） | 通用模型包：`common` / `sso` / `apikey` / `webhook` / `docs/` |
 | `fcw_py_lib.api_doc_responses` | `api/_doc_responses.py` | OpenAPI 错误响应文档块 |
 | `fcw_py_lib.settings` | `loadenv.py` | 环境变量读取（保持原变量名） |
@@ -105,6 +106,7 @@ from fcw_py_lib.database import Base, create_tables, get_session
 from fcw_py_lib.context import setup_logger
 from fcw_py_lib.exception_handlers import (
     http_exception_handler,
+    sanitized_validation_exception_handler,
     validation_exception_handler,
 )
 ```
@@ -114,10 +116,21 @@ from fcw_py_lib.exception_handlers import (
 ```python
 setup_logger()
 
+# 默认 422 处理器保留旧行为；如需避免回显敏感输入，改用脱敏版本：
+# app.add_exception_handler(RequestValidationError, sanitized_validation_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_middleware(DatabaseSessionMiddleware)
 app.add_middleware(RateLimitMiddleware)
+```
+
+安全头与请求体上限中间件（按需启用）：
+
+```python
+from fcw_py_lib.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
+
+app.add_middleware(BodySizeLimitMiddleware)  # 默认读取 MAX_REQUEST_BODY_BYTES，上限 1MB
+app.add_middleware(SecurityHeadersMiddleware)  # https 下自动附加 HSTS
 ```
 
 需要数据库时：
@@ -136,6 +149,21 @@ from fcw_py_lib.api._services import jwt_service, sso_service
 
 app.include_router(sso_router)
 ```
+
+如需自定义账户解析逻辑或注入自定义 `SsoService`：
+
+```python
+from fcw_py_lib.api.sso import create_sso_router
+from fcw_py_lib.service import SsoService
+
+async def resolve_account(access_token: str, claims: dict) -> str:
+    ...
+
+custom_sso_service = SsoService(account_resolver=resolve_account)
+app.include_router(create_sso_router(sso_service=custom_sso_service))
+```
+
+`COOKIE_SECURE` 为空或纯空白时视为未配置，由 `ENVIRONMENT` 决定 Cookie 是否启用 `Secure`（非本地开发环境默认启用）。`Tools.sanitize_md_content` 默认移除 `class` / `id` / `style`，如需放宽可传入 `allowed_attributes`。`Requested.post` 支持 `content` / `transport` 参数发送原始请求体或注入自定义 httpx 传输层。
 
 提供以下接口（前缀 `/api/v1`）：
 
@@ -326,6 +354,7 @@ resolve_region_prefix("火星市")  # None
 - 状态：`ENVIRONMENT`
 - 数据库：`SQL_USERNAME`、`SQL_PASSWORD`、`SQL_DATABASE`、`SQL_ENGINE`、`DBPOOL`
 - 限流：`RATE_LIMIT_WINDOW`、`RATE_LIMIT_MAX`、`TRUSTED_PROXIES`
+- 请求体上限：`MAX_REQUEST_BODY_BYTES`（可选，默认 `1048576`，非法或非正数回退默认值）
 - 日志：`LOG_ADDRESS`
 - 邮件：`EMAIL_DOMAIN`
 - CORS：`ALLOW_ORIGINS`

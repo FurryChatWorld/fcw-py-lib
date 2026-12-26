@@ -25,6 +25,68 @@ def test_use_secure_cookie_falls_back_to_environment(monkeypatch):
     assert sso_module._use_secure_cookie() is False
 
 
+def test_use_secure_cookie_empty_value_falls_back_to_environment(monkeypatch):
+    monkeypatch.setattr(sso_module, "ENVIRONMENT", "production")
+    for value in ("", "   "):
+        monkeypatch.setattr(sso_module, "COOKIE_SECURE", value)
+        assert sso_module._use_secure_cookie() is True
+
+    monkeypatch.setattr(sso_module, "ENVIRONMENT", "development")
+    monkeypatch.setattr(sso_module, "COOKIE_SECURE", "")
+    assert sso_module._use_secure_cookie() is False
+
+
+def test_cookie_secure_trims_and_accepts_truthy_values(monkeypatch):
+    monkeypatch.setattr(sso_module, "COOKIE_SECURE", " YES ")
+    assert sso_module._use_secure_cookie() is True
+
+    monkeypatch.setattr(sso_module, "COOKIE_SECURE", "false")
+    assert sso_module._use_secure_cookie() is False
+
+
+async def test_account_resolver_async_override():
+    calls = []
+
+    async def resolver(access_token, claims):
+        calls.append((access_token, claims))
+        return "custom-account"
+
+    service = sso_module.SsoService(account_resolver=resolver)
+    result = await service._resolve_account("token", {"sub": "s1"})
+
+    assert result == "custom-account"
+    assert calls == [("token", {"sub": "s1"})]
+
+
+async def test_account_resolver_sync_override():
+    service = sso_module.SsoService(account_resolver=lambda token, claims: "sync-account")
+    assert await service._resolve_account("token", {}) == "sync-account"
+
+
+async def test_default_account_resolution_prefers_preferred_username(monkeypatch):
+    async def fake_userinfo(_token):
+        return {"sub": "s1", "preferred_username": "alice"}
+
+    monkeypatch.setattr(sso_module.oidc_service, "get_userinfo", fake_userinfo)
+    service = sso_module.SsoService()
+
+    assert await service._resolve_account("token", {"sub": "s1"}) == "alice"
+
+
+async def test_default_account_resolution_falls_back_to_introspection(monkeypatch):
+    async def fake_userinfo(_token):
+        return {"sub": "s1"}
+
+    def fake_introspect(_token):
+        return {"active": True, "sub": "s1", "account": "alice"}
+
+    monkeypatch.setattr(sso_module.oidc_service, "get_userinfo", fake_userinfo)
+    monkeypatch.setattr(sso_module.oidc_service, "introspect_sync", fake_introspect)
+    service = sso_module.SsoService()
+
+    assert await service._resolve_account("token", {"sub": "s1"}) == "alice"
+
+
 def test_cookie_domain(monkeypatch):
     monkeypatch.setattr(sso_module, "ROOT_DOMAIN", "example.com")
     monkeypatch.setattr(sso_module, "COOKIE_SECURE", "true")

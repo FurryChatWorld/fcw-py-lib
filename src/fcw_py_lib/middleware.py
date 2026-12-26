@@ -1,7 +1,9 @@
 import ipaddress
 import time as time_module
+from typing import Mapping, Optional
 
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import settings
@@ -173,9 +175,137 @@ class RateLimitMiddleware:
         _sweep_rate_store(now)
 
 
+class SecurityHeadersMiddleware:
+    """统一注入安全响应头（防 MIME 嗅探、点击劫持与敏感响应缓存）。
+
+    - 默认注入 ``X-Content-Type-Options`` / ``X-Frame-Options`` /
+      ``Referrer-Policy`` / ``Cache-Control``；
+    - HSTS 仅在 https 请求上下发，避免本地 http 开发被浏览器强制升级；
+    - 使用 ``setdefault``：路由已显式设置的同名响应头不会被覆盖；
+    - 可通过 ``headers`` 覆盖默认响应头集合，或通过 ``hsts=False`` 关闭 HSTS。
+    """
+
+    DEFAULT_HEADERS = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+    }
+    DEFAULT_HSTS = "max-age=31536000; includeSubDomains"
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        headers: Optional[Mapping[str, str]] = None,
+        hsts: bool = True,
+        hsts_header: str = "max-age=31536000; includeSubDomains",
+    ):
+        self.app = app
+        self.headers = dict(self.DEFAULT_HEADERS if headers is None else headers)
+        self.hsts = hsts
+        self.hsts_header = hsts_header
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_security_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in self.headers.items():
+                    headers.setdefault(name, value)
+                if self.hsts and scope.get("scheme") == "https":
+                    headers.setdefault("Strict-Transport-Security", self.hsts_header)
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)
+
+
+class BodySizeLimitMiddleware:
+    """请求体大小上限中间件（防超大请求体内存放大）。
+
+    先按 Content-Length 快速拒绝；无或谎报 Content-Length 时在中间件内缓冲并
+    累计实际字节，超限直接短路返回 413（不依赖向下游抛异常——FastAPI 会把
+    body 读取期异常吞成 400）。未超限则把缓冲的消息回放给下游。
+
+    默认上限读取 :data:`fcw_py_lib.settings.MAX_REQUEST_BODY_BYTES`（可选环境变量
+    ``MAX_REQUEST_BODY_BYTES``，默认 1MB），也可通过构造参数 ``max_bytes`` 覆盖。
+    """
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_bytes: Optional[int] = None,
+        *,
+        status_code: int = 413,
+        response_body: Optional[dict] = None,
+    ):
+        self.app = app
+        self.max_bytes = settings.MAX_REQUEST_BODY_BYTES if max_bytes is None else max_bytes
+        if self.max_bytes <= 0:
+            raise ValueError("max_bytes must be positive")
+        self.status_code = status_code
+        self.response_body = response_body
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_length = Headers(scope=scope).get("content-length")
+        if content_length and content_length.isdigit() and int(content_length) > self.max_bytes:
+            await self._reject(scope, receive, send)
+            return
+
+        buffered = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                buffered.append(message)
+                break
+            total += len(message.get("body", b""))
+            if total > self.max_bytes:
+                await self._reject(scope, receive, send)
+                return
+            buffered.append(message)
+            if not message.get("more_body", False):
+                break
+
+        iterator = iter(buffered)
+
+        async def replay_receive():
+            try:
+                return next(iterator)
+            except StopIteration:
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay_receive, send)
+
+    async def _reject(self, scope: Scope, receive: Receive, send: Send):
+        content = self.response_body
+        if content is None:
+            content = {
+                "detail": {
+                    "state": "error",
+                    "code": "Request.Body.TooLarge",
+                    "message": "请求体过大",
+                    "data": None,
+                }
+            }
+        resp = JSONResponse(status_code=self.status_code, content=content)
+        await resp(scope, receive, send)
+
+
 __all__ = [
+    "BodySizeLimitMiddleware",
     "DatabaseSessionMiddleware",
     "RateLimitMiddleware",
+    "SecurityHeadersMiddleware",
     "get_client_ip",
     "resolve_forwarded_ip",
 ]

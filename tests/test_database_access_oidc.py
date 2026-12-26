@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from fcw_py_lib.database import Base, DBAccess, DBOIDCState
+from fcw_py_lib.database import Base, DBAccess, DBOIDCState, config as db_config
 from fcw_py_lib.models import AccessModel
 
 
@@ -93,3 +93,26 @@ def test_oidc_cleanup_expired(db):
     result = state.delete_expired_state_sql(db, int(time.time()) + 10)
     assert result["code"] == 200
     assert state.query_state_sql(db, "a" * 12)["code"] == 404
+
+
+def test_access_and_oidc_queries_use_writer(monkeypatch, db):
+    calls = []
+
+    class _FakeBindGroup:
+        def set(self, value):
+            calls.append(("set", value))
+            return "token"
+
+        def reset(self, token):
+            calls.append(("reset", token))
+
+    monkeypatch.setattr(db_config, "bind_group_var", _FakeBindGroup())
+
+    assert DBAccess().query_access_sql(db)["code"] == 400
+    assert DBOIDCState().query_state_sql(db, "missing")["code"] == 404
+    assert calls == [
+        ("set", "default"),
+        ("reset", "token"),
+        ("set", "default"),
+        ("reset", "token"),
+    ]

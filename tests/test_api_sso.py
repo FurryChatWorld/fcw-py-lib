@@ -85,3 +85,25 @@ def test_refresh_with_cookie(client):
     assert response.status_code == 200
     assert response.json()["data"]["access_token"] == "new-at"
     assert fake.calls[0] == ("refresh", "rt")
+
+
+def test_create_sso_router_with_custom_service():
+    fake = _FakeSsoService()
+    app = FastAPI()
+    app.include_router(sso_api.create_sso_router(sso_service=fake, prefix="/custom"))
+
+    resp = TestClient(app).get("/custom/sid")
+    assert resp.status_code == 200
+    assert resp.json()["data"]["sid"] == "sid-123"
+    assert fake.calls[0][0] == "sid"
+
+
+def test_module_router_still_uses_module_singleton(monkeypatch):
+    fake = _FakeSsoService()
+    monkeypatch.setattr(sso_api, "sso_service", fake)
+    app = FastAPI()
+    app.include_router(sso_api.router)
+
+    resp = TestClient(app).get("/api/v1/sid")
+    assert resp.status_code == 200
+    assert fake.calls[0][0] == "sid"
