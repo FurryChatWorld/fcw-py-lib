@@ -4,6 +4,26 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
 
+## [0.6.0] - 2026-12-26
+
+### 新增
+
+- 新增旧版 API Key 兼容组件：`fcw_py_lib.database.legacy_apikey` 提供 `api_keys` 表模型 `DBLegacyApiKey`、`LegacyApiKeyModel` 及 `generate_api_key` / `hash_api_key` / `api_key_display_prefix` 工具函数，保持 `fcw-ak-` 明文格式、12 位展示前缀与 SHA-256 摘要落库；`LegacyApiKeyService` 提供创建、列表、撤销、轮换与 `X-API-Key` 校验，保持旧版 `account` 归属隔离、过期校验、`last_used_at` 更新与既有错误码（`APIKey.Create.*` / `APIKey.List.Error` / `APIKey.Revoke.*` / `APIKey.Rotate.*` / `APIKey.Verify.*`）。
+- `WebhookFormat` 与 `WebhookSender` 新增无数据库依赖的 Webhook 发送能力：支持自定义签名头、时间戳头、事件头、投递头、签名前缀、时间戳字段、User-Agent 与载荷构造器，可注入 `body_keyword`（`data` 默认 / `content` 原始请求体）、重试策略与全失败重试；`WebhookService` 同步接受 `webhook_format` / `ssrf_protect` / `allowed_domains` / `retry_all_failures` / `body_keyword`，默认行为保持兼容。
+- 新增 `fcw_py_lib.webhook_guard` SSRF 防护工具：`resolve_webhook_target` / `webhook_url_rejection_reason` 校验协议、userinfo、域名后缀白名单与 DNS 解析结果（拒绝私网/环回/链路本地/保留/组播/CGNAT/IPv4-mapped IPv6，DNS 失败 fail-closed），`PinnedIPTransport` / `build_pinned_transport` 将连接固定到校验通过的 IP，同时保留 Host/SNI/证书校验并支持 `fallback_ips`。
+- `fcw_py_lib.settings` 新增可选环境变量 `WEBHOOK_ALLOWED_DOMAINS`（逗号分隔的域名后缀白名单，默认空表示不限域名但仍拒绝内网地址）。
+- 新增测试 `tests/test_database_legacy_apikey.py`、`tests/test_service_legacy_apikey.py`、`tests/test_webhook_guard.py`、`tests/test_service_webhook_sender.py`，覆盖旧版 API Key DAO/服务/轮换/过期/错误码，以及自定义 Webhook 格式、签名、SSRF 校验、域名白名单、固定 IP 传输与重试策略。
+
+### 变更
+
+- `build_webhook_signature` / `verify_webhook_signature` 新增可选 `prefix` 参数（默认 `sha256=`），保持既有调用兼容。
+- 项目版本号同步至 `0.6.0`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- 更新 `README.md`：补充 v0.6.0 版本说明、旧版 API Key 接入、自定义 Webhook 格式与 SSRF 防护文档、`WEBHOOK_ALLOWED_DOMAINS` 环境变量，并将安装示例 tag 同步至 `v0.6.0`。
+
+### 安全
+
+- Webhook 发送器可选启用 SSRF 防护，配置与发送阶段均校验回调地址，发送前只解析一次 DNS 并固定连接已校验 IP，防止内网访问与 DNS rebinding；支持域名后缀白名单。
+
 ## [0.5.0] - 2026-12-26
 
 ### 新增

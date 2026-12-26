@@ -5,7 +5,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.5.0`
+- 版本：`0.6.0`
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
@@ -20,6 +20,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - **v0.4.0**：新增通用 Webhook 组件（`webhook` / `webhook_delivery` 表、`WebhookService`、`/api/v1/webhook` 管理路由），支持事件通配订阅、HMAC-SHA256 签名、失败重试、测试投递与投递记录查询。
 - **v0.4.1**：将单文件 `fcw_py_lib.models` 拆分为 `models/` 包（按模块拆分请求模型，响应模型归入 `docs/`，公共约束归入 `_config.py`），保持 `from fcw_py_lib.models import ...` 兼容。
 - **v0.5.0**：新增 422 错误脱敏处理器、`Requested.post` 的 `content` / `transport` 参数、`SsoService` 账户解析回调与 `create_sso_router` 自定义服务注入、Markdown 清洗白名单配置、`SecurityHeadersMiddleware` / `BodySizeLimitMiddleware` 与 `MAX_REQUEST_BODY_BYTES`；`sanitize_md_content` 默认移除 `class` / `id` / `style`，`COOKIE_SECURE` 空值按未配置处理，`DBAccess` / `DBOIDCState` 查询补充 `@use_writer`。
+- **v0.6.0**：新增旧版 API Key 兼容组件（`api_keys` 表、`LegacyApiKeyService`、`fcw-ak-` 格式、SHA-256 与轮换）与 Webhook 兼容发送能力（`WebhookFormat`、`WebhookSender`、可配置头/载荷、SSRF 校验、域名白名单与固定 IP 传输层）。
 
 
 ## 安装
@@ -28,13 +29,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 
 ```bash
 # 基础能力
-pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
+pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
 
 # 按需安装可选依赖
-pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
-pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"  # 认证服务，自动包含 http + db
-pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
-pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
+pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
+pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"  # 认证服务，自动包含 http + db
+pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
+pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
 ```
 
 用 uv 的项目推荐写进 `pyproject.toml`，让 `uv.lock` 锁定 commit：
@@ -44,7 +45,7 @@ pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.
 dependencies = ["fcw-py-lib[all]"]
 
 [tool.uv.sources]
-fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.5.0" }
+fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.6.0" }
 ```
 
 ```bash
@@ -54,12 +55,12 @@ uv sync
 也可以用 `uv add` 直接添加（会自动写入上面的 `[tool.uv.sources]`）：
 
 ```bash
-uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.5.0"
+uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
 ```
 
 约定：
 
-- **始终按 tag 固定版本**（如 `@v0.5.0`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
+- **始终按 tag 固定版本**（如 `@v0.6.0`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
 - 需要离线或内网构建时，可先 `uv build` 出 wheel，再用 `path` 源引用本地产物。
 - 运行环境要求 Python >= 3.10。
 
@@ -84,8 +85,9 @@ uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v
 | `fcw_py_lib.service.jwt` | `service/jwt.py` | 本地 access 表令牌校验 `JWTService` |
 | `fcw_py_lib.service.oidc` | `service/oidc.py` | 标准 OIDC/OAuth2 客户端 `OIDCClientService` |
 | `fcw_py_lib.service.sso` | `service/sso.py` | SSO 登录、回调、刷新、登出 `SsoService` |
-| `fcw_py_lib.service.apikey` | `service/apikey.py` | API Key 生成（`fcw-{应用名}-ak-{随机字符串}`）、查询、撤销与校验 `ApiKeyService` |
-| `fcw_py_lib.service.webhook` | `service/webhook.py` | Webhook 订阅管理、事件分发、签名与投递 `WebhookService` |
+| `fcw_py_lib.service.apikey` | `service/apikey.py` | API Key 生成（`fcw-{应用名}-ak-{随机字符串}`）、查询、撤销与校验 `ApiKeyService`；旧版 `api_keys` 表兼容服务 `LegacyApiKeyService` |
+| `fcw_py_lib.service.webhook` | `service/webhook.py` | Webhook 订阅管理、事件分发、签名与投递 `WebhookService`；可配置格式与无数据库发送器 `WebhookFormat` / `WebhookSender` |
+| `fcw_py_lib.webhook_guard` | `webhook_guard.py` | Webhook 回调 SSRF 防护、域名白名单、DNS 固定 IP 校验与 `PinnedIPTransport` |
 | `fcw_py_lib.api.sso` | `api/sso.py` | SSO FastAPI 路由 `/api/v1/sid` 等 |
 | `fcw_py_lib.api.apikey` | `api/apikey.py` | API Key 管理路由 `/api/v1/apikey` 与鉴权依赖 |
 | `fcw_py_lib.api.webhook` | `api/webhook.py` | Webhook 管理路由 `/api/v1/webhook` |
@@ -93,6 +95,7 @@ uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v
 | `fcw_py_lib.database.config` | `database/_config.py` | MySQL 读写分离、session、建表 |
 | `fcw_py_lib.database.access` | `database/accessSQL.py` | `access` 表 `DBAccess` |
 | `fcw_py_lib.database.apikey` | `database/apikey.py` | `api_key` 表 `DBApiKey` |
+| `fcw_py_lib.database.legacy_apikey` | `database/legacy_apikey.py` | 旧版 `api_keys` 表 `DBLegacyApiKey` 与 `fcw-ak-` 工具函数 |
 | `fcw_py_lib.database.webhook` | `database/webhook.py` | `webhook` / `webhook_delivery` 表 `DBWebhook` / `DBWebhookDelivery` |
 | `fcw_py_lib.database.oidc` | `database/oidcSQL.py` | `oidc_state` 表 `DBOIDCState` |
 | `fcw_py_lib.database` | `database/__init__.py` | 数据库公共导出 |
@@ -139,7 +142,7 @@ app.add_middleware(SecurityHeadersMiddleware)  # https 下自动附加 HSTS
 app.add_event_handler("startup", create_tables)
 ```
 
-`create_tables()` 会自动注册并创建 `access`、`oidc_state`、`api_key`、`webhook`、`webhook_delivery` 五张表。
+`create_tables()` 会自动注册并创建 `access`、`oidc_state`、`api_key`、`api_keys`、`webhook`、`webhook_delivery` 六张表。
 
 ### 接入 SSO 路由（v0.2）
 
@@ -185,7 +188,7 @@ jwt_service.verify_token_service(access_token)
 也可以直接使用服务类：
 
 ```python
-from fcw_py_lib.service import ApiKeyService, JWTService, OIDCClientService, SsoService, WebhookService
+from fcw_py_lib.service import ApiKeyService, JWTService, LegacyApiKeyService, OIDCClientService, SsoService, WebhookFormat, WebhookSender, WebhookService
 from fcw_py_lib.database import DBAccess, DBApiKey, DBOIDCState, DBWebhook, DBWebhookDelivery
 ```
 
@@ -247,6 +250,24 @@ info = api_key_service.verify_key_service(raw_key, required_scopes=["read"])
 Key 格式为 `fcw-{应用名}-ak-{随机字符串}`，应用名默认取规范化后的 `CLIENT_ID`（例如 `FCW-MSG` → `msg`，生成 `fcw-msg-ak-...`），也可以通过环境变量 `API_KEY_APP_NAME` 或 `ApiKeyService(app_name=...)` 显式指定，避免多个 FCW 应用生成的 Key 无法区分。
 
 Key 校验错误码：`ApiKey.Missing`、`ApiKey.Invalid`、`ApiKey.Revoked`、`ApiKey.Disabled`、`ApiKey.Expired`（401），`ApiKey.ScopeDenied`（403）。
+
+#### 旧版 `api_keys` 表兼容（v0.6.0）
+
+已使用 `api_keys` 表（`key_hash` / `key_prefix` / `account` / `rotated_at` / `expired_at`）与 `fcw-ak-{随机串}` + SHA-256 摘要格式的存量项目，可直接复用 `LegacyApiKeyService`，无需迁移存量数据：
+
+```python
+from fcw_py_lib.service import LegacyApiKeyService
+
+service = LegacyApiKeyService()
+created = service.create_api_key_service("alice", name="默认", expired_at=None)
+raw_key = created.data["api_key"]          # 仅本次返回明文
+info = service.verify_api_key_service(raw_key)  # {"id": ..., "account": "alice", ...}
+rotated = service.rotate_api_key_service(created.data["id"], "alice")
+```
+
+- 兼容 `fcw-ak-` 明文格式、12 位展示前缀、SHA-256 摘要落库、`rotate` 覆盖同一条记录并更新 `rotated_at`。
+- 兼容原有错误码：`APIKey.Create.ExpiredAt.Invalid`（400）、`APIKey.Create.Failure` / `APIKey.List.Error` / `APIKey.Revoke.Failure` / `APIKey.Rotate.Failure`（500）、`APIKey.Revoke.NotFound` / `APIKey.Rotate.NotFound`（404）、`APIKey.Rotate.Expired`（400）、`APIKey.Verify.Missing` / `APIKey.Verify.Failure` / `APIKey.Verify.Expired`（401）。
+- 兼容 `account` 归属隔离、过期时间校验与 `last_used_at` 更新。
 
 ### Webhook（v0.4.0）
 
@@ -332,6 +353,34 @@ webhook_service = WebhookService(timeout=10, max_attempts=3, retry_backoff=0.5)
 
 Webhook 错误码：`Webhook.NotFound`（404）、`Webhook.Create.Error` / `Webhook.Event.Invalid`（400）、`Webhook.Update.Error` / `Webhook.Delete.Error` / `Webhook.RotateSecret.Error` / `Webhook.Test.Error` / `Webhook.Dispatch.Error`（500）。
 
+#### 自定义格式、SSRF 防护与独立发送（v0.6.0）
+
+不依赖 `webhook` 订阅表（如应用级回调配置）时，可直接使用 `WebhookSender`；通过 `WebhookFormat` 兼容既有请求头与载荷约定（例如 `X-UGC-*` 头与 `timestamp` 字段）：
+
+```python
+from fcw_py_lib.service import WebhookFormat, WebhookSender
+
+sender = WebhookSender(
+    timeout=5,
+    max_attempts=2,
+    format=WebhookFormat(
+        signature_header="X-UGC-Signature",
+        timestamp_header="X-UGC-Timestamp",
+        event_header="X-UGC-Event",
+        delivery_header=None,
+        signature_prefix="sha256=",
+        timestamp_field="timestamp",
+        user_agent=None,
+    ),
+    ssrf_protect=True,          # 发送前校验并固定 DNS 解析结果
+    retry_all_failures=True,    # 任意失败均重试
+    body_keyword="content",     # 使用原始请求体发送；默认 "data" 保持旧行为
+)
+result = await sender.send(url, "image.status.changed", {"fid": "x"}, secret=secret)
+```
+
+`WebhookService` 同样接受 `webhook_format` / `ssrf_protect` / `allowed_domains` / `retry_all_failures` / `body_keyword` 参数，默认值保持原有行为。SSRF 防护工具位于 `fcw_py_lib.webhook_guard`，配置时与发送时均可调用 `resolve_webhook_target` / `webhook_url_rejection_reason`，支持 `WEBHOOK_ALLOWED_DOMAINS` 域名后缀白名单、私网/环回/链路本地/保留/CGNAT/IPv4-mapped IPv6 拒绝与 `PinnedIPTransport` 固定 IP 投递。
+
 ### 行政区划搜索（v0.2.3）
 
 把用户输入的地区名称解析为 `location` 编码前缀，便于按地区做模糊匹配：
@@ -361,7 +410,7 @@ resolve_region_prefix("火星市")  # None
 - Cookie：`COOKIE_PREFIX`、`ROOT_DOMAIN`、`COOKIE_SECURE`
 - SSO/OIDC：`SSO_URL`、`REDIRECT_URL`、`CALLBACK_URL`、`OIDC_ISSUER`、`OIDC_SCOPE`、`OIDC_INTROSPECT_CACHE_TTL`
 - API Key：`API_KEY_APP_NAME`（可选，未设置时使用 `CLIENT_ID`）
-- Webhook：`WEBHOOK_TIMEOUT`、`WEBHOOK_MAX_ATTEMPTS`、`WEBHOOK_RETRY_BACKOFF`、`WEBHOOK_SIGNATURE_TOLERANCE`
+- Webhook：`WEBHOOK_TIMEOUT`、`WEBHOOK_MAX_ATTEMPTS`、`WEBHOOK_RETRY_BACKOFF`、`WEBHOOK_SIGNATURE_TOLERANCE`、`WEBHOOK_ALLOWED_DOMAINS`（可选，逗号分隔的域名后缀白名单）
 - 管理：`ADMIN_PERMISSION_LIST`
 - COS：`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`、`COS_URL` 等
 

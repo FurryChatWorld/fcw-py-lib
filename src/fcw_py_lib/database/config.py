@@ -114,9 +114,10 @@ def create_tables() -> None:
     from sqlalchemy import create_engine
     from sqlalchemy.pool import NullPool
 
-    # 导入模型模块以注册 access / oidc_state / api_key / webhook 表到 Base.metadata
+    # 导入模型模块以注册 access / oidc_state / api_key / api_keys / webhook 表到 Base.metadata
     from . import access as _access  # noqa: F401
     from . import apikey as _apikey  # noqa: F401
+    from . import legacy_apikey as _legacy_apikey  # noqa: F401
     from . import oidc as _oidc  # noqa: F401
     from . import webhook as _webhook  # noqa: F401
     from .base import Base

@@ -33,6 +33,13 @@ WEBHOOK_TIMEOUT = float(os.getenv("WEBHOOK_TIMEOUT", "10"))
 WEBHOOK_MAX_ATTEMPTS = max(1, int(os.getenv("WEBHOOK_MAX_ATTEMPTS", "3")))
 WEBHOOK_RETRY_BACKOFF = max(0.0, float(os.getenv("WEBHOOK_RETRY_BACKOFF", "0.5")))
 WEBHOOK_SIGNATURE_TOLERANCE = max(0, int(os.getenv("WEBHOOK_SIGNATURE_TOLERANCE", "300")))
+# Webhook 回调域名白名单（逗号分隔的域名后缀，如 furcw.net,example.com）。
+# 为空表示不限域名，但仍拒绝解析到内网/环回/链路本地/保留地址的回调（防 SSRF）。
+WEBHOOK_ALLOWED_DOMAINS = tuple(
+    domain.strip().lower().strip(".")
+    for domain in os.getenv("WEBHOOK_ALLOWED_DOMAINS", "").split(",")
+    if domain.strip().strip(".")
+)
 
 
 def _positive_int_env(name: str, default: int) -> int:
