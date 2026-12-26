@@ -1,4 +1,6 @@
+import inspect
 import time
+from typing import Awaitable, Callable, Optional
 from urllib.parse import urlparse
 
 import loguru
@@ -27,17 +29,21 @@ from ..settings import (
 
 response = ApiResponse
 
+AccountResolver = Callable[[str, dict], str | Awaitable[str]]
+
 
 def _use_secure_cookie() -> bool:
     """
     cookie 是否启用 Secure 标志。
     优先读取 COOKIE_SECURE 环境变量显式控制；
-    未设置时，非 dev/development/local 环境默认 True。
+    未设置或为空字符串/空白时，非 dev/development/local 环境默认 True。
     """
     override = COOKIE_SECURE
     if override is not None:
-        return override.lower() in ('true', '1', 'yes')
-    return ENVIRONMENT not in ('dev', 'development', 'local')
+        text = str(override).strip().lower()
+        if text:
+            return text in ("true", "1", "yes")
+    return ENVIRONMENT not in ("dev", "development", "local")
 
 
 def _cookie_domain() -> str | None:
@@ -81,6 +87,15 @@ def _is_allowed_callback_url(url: str | None) -> bool:
 
 
 class SsoService:
+    """SSO 会话编排服务。
+
+    ``account_resolver`` 可选，用于替换默认账户解析逻辑（如优先读取 userinfo
+    的 ``account`` 字段或异步调用 introspection）；支持同步或异步回调，签名
+    为 ``(access_token, claims) -> str``。
+    """
+
+    def __init__(self, account_resolver: Optional[AccountResolver] = None):
+        self.account_resolver = account_resolver
 
     async def get_sid_service(self, request: Request | None = None):
         """
@@ -321,8 +336,17 @@ class SsoService:
 
     async def _resolve_account(self, access_token: str, claims: dict) -> str:
         """
-        通过 userinfo 获取账户名，失败时回退 introspection
+        通过 userinfo 获取账户名，失败时回退 introspection。
+
+        若构造时传入 ``account_resolver``，则优先使用该回调（兼容同步与异步实现）。
         """
+        resolver = getattr(self, "account_resolver", None)
+        if resolver is not None:
+            account = resolver(access_token, claims)
+            if inspect.isawaitable(account):
+                account = await account
+            return account
+
         sub = claims.get("sub")
         account = None
 

@@ -39,6 +39,7 @@ class DBAccess(Base):
             db.rollback()
             return {"status": "error", "code":500, "message": f"[access数据库] 出现错误: {str(e)}"}
         
+    @use_writer
     def query_access_sql(self, db, access_token: str = None, refresh_token: str = None, account: str = None, is_revoked: bool = False):
         """
         查询token记录

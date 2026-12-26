@@ -4,6 +4,33 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
 
+## [0.5.0] - 2026-12-26
+
+### 新增
+
+- `Requested.post` 新增可选参数 `content` 与 `transport`：`content` 用于发送原始请求体并与 `json` / `data` 互斥；`transport` 可注入自定义 httpx 传输层（如固定连接 IP 的 SSRF 防护传输层），提供时不再传递 `verify` / `proxy`，`return_response=True` 行为保持兼容。
+- `fcw_py_lib.exception_handlers` 新增 `create_validation_exception_handler(sanitize=...)` 工厂与预构建的 `sanitized_validation_exception_handler`：脱敏模式只返回 `loc` / `msg` / `type`，不回显 `input` / `ctx`，避免令牌、密钥等敏感输入进入响应体与日志；默认 `validation_exception_handler` 保持旧行为。
+- `Tools.sanitize_md_content` 新增 `allowed_tags` / `allowed_attributes` / `allowed_protocols` 可选参数，支持按业务覆盖清洗白名单。
+- `SsoService` 新增构造参数 `account_resolver`，支持同步或异步回调 `(access_token, claims) -> str`，用于替换默认账户解析逻辑（如优先读取 `account` 字段或异步调用 introspection）。
+- `fcw_py_lib.api.sso` 新增 `create_sso_router(sso_service=..., prefix=..., tags=...)`，可注入自定义 `SsoService` 实例；模块级 `router` 与共享单例 `sso_service` 保持兼容。
+- `fcw_py_lib.middleware` 新增 `SecurityHeadersMiddleware` 与 `BodySizeLimitMiddleware`：前者默认注入 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Cache-Control` 并在 https 下附加 HSTS，支持覆盖 `headers` 与关闭 `hsts`；后者按 `Content-Length` 与实际分块读取字节限制请求体，超限返回 413，支持 `max_bytes` / `status_code` / `response_body` 配置。
+- `fcw_py_lib.settings` 新增 `MAX_REQUEST_BODY_BYTES`（可选环境变量，默认 1MB；非法或非正数回退默认值），供 `BodySizeLimitMiddleware` 默认读取。
+
+### 变更
+
+- `Tools.sanitize_md_content` 默认白名单收紧：移除通配属性 `class` / `id` / `style`，保持脚本与事件属性过滤，降低存储型 XSS 风险；需要保留这些属性的调用方需显式传入 `allowed_attributes`。
+- `COOKIE_SECURE` 为空字符串或纯空白时视为未配置，改为由 `ENVIRONMENT` 决定是否启用 Secure Cookie（非 `dev` / `development` / `local` 环境默认启用）。
+- 项目版本号同步至 `0.5.0`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`）。
+- 更新 `README.md`：补充 v0.5.0 版本说明、自定义 SSO 路由 / 账户解析回调、422 脱敏处理器、安全头与请求体上限中间件、`MAX_REQUEST_BODY_BYTES` 环境变量文档，并将安装示例 tag 同步至 `v0.5.0`。
+
+### 修复
+
+- `DBAccess.query_access_sql` 与 `DBOIDCState.query_state_sql` 补充 `@use_writer`，确保读写分离场景下查询走 writer，避免读副本延迟导致的一致性/登录态问题。
+
+### 安全
+
+- 提供可选的 422 校验错误脱敏处理器，防止敏感请求字段被回显；`sanitize_md_content` 默认不再保留 `class` / `id` / `style` 属性。
+
 ## [0.4.1] - 2026-12-25
 
 ### 变更

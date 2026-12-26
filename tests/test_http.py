@@ -1,3 +1,5 @@
+import pytest
+
 import httpx
 
 from fcw_py_lib.http import Requested
@@ -149,3 +151,68 @@ async def test_post_return_response_and_default_parsing(monkeypatch):
     fake.response = httpx.Response(200, json={"ok": True})
     parsed = await Requested.post("https://example.com/hook", json={"a": 1})
     assert parsed == {"ok": True}
+
+
+class _RecordingAsyncClient(_FakeAsyncClient):
+    """额外记录 AsyncClient 构造参数。"""
+
+    def __init__(self, response: httpx.Response):
+        super().__init__(response)
+        self.client_kwargs: dict = {}
+
+    def set_client_kwargs(self, kwargs: dict):
+        self.client_kwargs = kwargs
+
+
+async def test_post_content_and_transport(monkeypatch):
+    raw = httpx.Response(200, json={"ok": True})
+    fake = _RecordingAsyncClient(raw)
+
+    def fake_async_client(**kwargs):
+        fake.set_client_kwargs(kwargs)
+        return fake
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_async_client)
+    transport = httpx.MockTransport(lambda request: raw)
+
+    result = await Requested.post(
+        "https://example.com/hook",
+        content=b"raw-body",
+        transport=transport,
+        headers={"X-Signature": "sig"},
+        return_response=True,
+    )
+
+    assert result is raw
+    assert fake.client_kwargs["transport"] is transport
+    assert "verify" not in fake.client_kwargs
+    assert "proxy" not in fake.client_kwargs
+    assert fake.calls[0]["content"] == b"raw-body"
+    assert fake.calls[0]["headers"] == {"X-Signature": "sig"}
+
+
+async def test_post_defaults_to_verify_and_proxy(monkeypatch):
+    raw = httpx.Response(200, json={"ok": True})
+    fake = _RecordingAsyncClient(raw)
+
+    def fake_async_client(**kwargs):
+        fake.set_client_kwargs(kwargs)
+        return fake
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_async_client)
+    await Requested.post("https://example.com/hook", json={"a": 1}, verify=False, proxy="http://proxy")
+
+    assert fake.client_kwargs["verify"] is False
+    assert fake.client_kwargs["proxy"] == "http://proxy"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"content": b"raw", "json": {"a": 1}},
+        {"content": b"raw", "data": {"a": 1}},
+    ],
+)
+async def test_post_content_conflicts_with_json_or_data(kwargs):
+    with pytest.raises(ValueError, match="`content` can not be used"):
+        await Requested.post("https://example.com/hook", **kwargs)

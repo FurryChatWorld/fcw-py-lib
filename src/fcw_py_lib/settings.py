@@ -35,6 +35,19 @@ WEBHOOK_RETRY_BACKOFF = max(0.0, float(os.getenv("WEBHOOK_RETRY_BACKOFF", "0.5")
 WEBHOOK_SIGNATURE_TOLERANCE = max(0, int(os.getenv("WEBHOOK_SIGNATURE_TOLERANCE", "300")))
 
 
+def _positive_int_env(name: str, default: int) -> int:
+    """读取正整数环境变量；缺失、非法值或非正数时回退默认值。"""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+# 请求体大小上限（字节），供 BodySizeLimitMiddleware 默认使用
+MAX_REQUEST_BODY_BYTES = _positive_int_env("MAX_REQUEST_BODY_BYTES", 1024 * 1024)
+
+
 def _json_env(name: str, default: Any) -> Any:
     raw = os.getenv(name)
     if raw is None or not raw.strip():

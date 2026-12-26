@@ -1,6 +1,9 @@
 import ipaddress
 
 import pytest
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 from fcw_py_lib import middleware as mw
 
@@ -86,3 +89,97 @@ def test_resolve_forwarded_ip_uses_first_valid_xff(no_trusted_proxy):
 def test_resolve_forwarded_ip_falls_back():
     assert mw.resolve_forwarded_ip({}, fallback="9.9.9.9") == "9.9.9.9"
     assert mw.resolve_forwarded_ip({}) == "-"
+
+
+def _security_headers_app(**middleware_kwargs) -> FastAPI:
+    app = FastAPI()
+    app.add_middleware(mw.SecurityHeadersMiddleware, **middleware_kwargs)
+
+    @app.get("/ok")
+    async def ok():
+        return JSONResponse({"ok": True}, headers={"X-Frame-Options": "SAMEORIGIN"})
+
+    @app.get("/error")
+    async def error():
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+    return app
+
+
+def test_security_headers_default_on_normal_and_error_response():
+    client = TestClient(_security_headers_app())
+    for path in ("/ok", "/error"):
+        resp = client.get(path)
+        assert resp.headers["X-Content-Type-Options"] == "nosniff"
+        assert resp.headers["Referrer-Policy"] == "no-referrer"
+        assert resp.headers["Cache-Control"] == "no-store"
+        assert "Strict-Transport-Security" not in resp.headers
+
+
+def test_security_headers_preserves_route_header_and_adds_hsts_on_https():
+    client = TestClient(_security_headers_app(), base_url="https://testserver")
+    resp = client.get("/ok")
+    assert resp.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert resp.headers["Strict-Transport-Security"] == "max-age=31536000; includeSubDomains"
+
+
+def test_security_headers_can_override_and_disable_hsts():
+    app = _security_headers_app(headers={"X-Custom": "1"}, hsts=False)
+    resp = TestClient(app, base_url="https://testserver").get("/ok")
+    assert resp.headers["X-Custom"] == "1"
+    assert "X-Content-Type-Options" not in resp.headers
+    assert "Strict-Transport-Security" not in resp.headers
+
+
+def _body_limit_app(**middleware_kwargs) -> FastAPI:
+    app = FastAPI()
+    app.add_middleware(mw.BodySizeLimitMiddleware, **middleware_kwargs)
+
+    @app.post("/echo")
+    async def echo(request: Request):
+        body = await request.body()
+        return {"size": len(body)}
+
+    return app
+
+
+def test_body_size_limit_allows_small_body():
+    client = TestClient(_body_limit_app(max_bytes=64))
+    resp = client.post("/echo", content=b"x" * 10)
+    assert resp.status_code == 200
+    assert resp.json() == {"size": 10}
+
+
+def test_body_size_limit_rejects_large_content_length():
+    client = TestClient(_body_limit_app(max_bytes=64))
+    resp = client.post("/echo", content=b"x" * 200)
+    assert resp.status_code == 413
+    assert resp.json() == {
+        "detail": {
+            "state": "error",
+            "code": "Request.Body.TooLarge",
+            "message": "请求体过大",
+            "data": None,
+        }
+    }
+
+
+def test_body_size_limit_rejects_chunked_body():
+    def gen():
+        for _ in range(10):
+            yield b"x" * 32
+
+    client = TestClient(_body_limit_app(max_bytes=64))
+    resp = client.post("/echo", content=gen())
+    assert resp.status_code == 413
+    assert resp.json()["detail"]["code"] == "Request.Body.TooLarge"
+
+
+def test_body_size_limit_supports_custom_response_and_validates_limit():
+    app = _body_limit_app(max_bytes=64, status_code=400, response_body={"error": "too big"})
+    resp = TestClient(app).post("/echo", content=b"x" * 200)
+    assert resp.status_code == 400
+    assert resp.json() == {"error": "too big"}
+
+    with pytest.raises(ValueError):
+        mw.BodySizeLimitMiddleware(lambda scope, receive, send: None, max_bytes=0)

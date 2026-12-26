@@ -31,6 +31,28 @@ def test_markdown_sanitize_removes_script():
     assert "script" not in html
 
 
+def test_markdown_sanitize_strips_class_id_style_by_default():
+    html = Tools.sanitize_md_content('<span class="x" id="y" style="color:red">hi</span>')
+    assert "class=" not in html
+    assert "id=" not in html
+    assert "style=" not in html
+    assert "hi" in html
+
+
+def test_markdown_sanitize_supports_custom_allowlists():
+    html = Tools.sanitize_md_content(
+        '<span class="x">hi</span><a href="ftp://example.com/file">file</a>',
+        allowed_attributes={"span": ["class"], "a": ["href"]},
+        allowed_protocols=["http", "https", "mailto", "ftp"],
+    )
+    assert '<span class="x">hi</span>' in html
+    assert 'href="ftp://example.com/file"' in html
+
+    restricted = Tools.sanitize_md_content("<b>x</b><i>y</i>", allowed_tags=["b"])
+    assert "<b>x</b>" in restricted
+    assert "<i>" not in restricted
+
+
 def test_coerce_hex_bytes():
     assert coerce_hex_bytes("0102") == b"\x01\x02"
     assert coerce_hex_bytes({"__bytes__": "AQ=="}) == b"\x01"
