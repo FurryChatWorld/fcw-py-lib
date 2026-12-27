@@ -5,7 +5,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - 仓库：<https://github.com/FurryChatWorld/fcw-py-lib>
 - 包名：`fcw-py-lib`
 - import 名：`fcw_py_lib`
-- 版本：`0.6.0`
+- 版本：`0.6.1`
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 
 ## 版本说明
@@ -21,6 +21,7 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 - **v0.4.1**：将单文件 `fcw_py_lib.models` 拆分为 `models/` 包（按模块拆分请求模型，响应模型归入 `docs/`，公共约束归入 `_config.py`），保持 `from fcw_py_lib.models import ...` 兼容。
 - **v0.5.0**：新增 422 错误脱敏处理器、`Requested.post` 的 `content` / `transport` 参数、`SsoService` 账户解析回调与 `create_sso_router` 自定义服务注入、Markdown 清洗白名单配置、`SecurityHeadersMiddleware` / `BodySizeLimitMiddleware` 与 `MAX_REQUEST_BODY_BYTES`；`sanitize_md_content` 默认移除 `class` / `id` / `style`，`COOKIE_SECURE` 空值按未配置处理，`DBAccess` / `DBOIDCState` 查询补充 `@use_writer`。
 - **v0.6.0**：新增旧版 API Key 兼容组件（`api_keys` 表、`LegacyApiKeyService`、`fcw-ak-` 格式、SHA-256 与轮换）与 Webhook 兼容发送能力（`WebhookFormat`、`WebhookSender`、可配置头/载荷、SSRF 校验、域名白名单与固定 IP 传输层）。
+- **v0.6.1**：API Key 与 Webhook 管理接口默认要求管理员登录态（账号须在 `ADMIN_PERMISSION_LIST` 中，非管理员返回 403 `API.Access.Denied`）。
 
 
 ## 安装
@@ -29,13 +30,13 @@ FCW 项目共用的 Python 基础包，提供 FastAPI 统一响应、MessagePack
 
 ```bash
 # 基础能力
-pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
+pip install "fcw-py-lib @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"
 
 # 按需安装可选依赖
-pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
-pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"  # 认证服务，自动包含 http + db
-pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
-pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
+pip install "fcw-py-lib[http] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"
+pip install "fcw-py-lib[auth] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"  # 认证服务，自动包含 http + db
+pip install "fcw-py-lib[db] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"
+pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"
 ```
 
 用 uv 的项目推荐写进 `pyproject.toml`，让 `uv.lock` 锁定 commit：
@@ -45,7 +46,7 @@ pip install "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.
 dependencies = ["fcw-py-lib[all]"]
 
 [tool.uv.sources]
-fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.6.0" }
+fcw-py-lib = { git = "https://github.com/FurryChatWorld/fcw-py-lib.git", rev = "v0.6.1" }
 ```
 
 ```bash
@@ -55,12 +56,12 @@ uv sync
 也可以用 `uv add` 直接添加（会自动写入上面的 `[tool.uv.sources]`）：
 
 ```bash
-uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.0"
+uv add "fcw-py-lib[all] @ git+https://github.com/FurryChatWorld/fcw-py-lib.git@v0.6.1"
 ```
 
 约定：
 
-- **始终按 tag 固定版本**（如 `@v0.6.0`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
+- **始终按 tag 固定版本**（如 `@v0.6.1`），不要指向分支名；升级时改 tag 并重新生成 `uv.lock` / `requirements.txt`。
 - 需要离线或内网构建时，可先 `uv build` 出 wheel，再用 `path` 源引用本地产物。
 - 运行环境要求 Python >= 3.10。
 
@@ -202,7 +203,7 @@ from fcw_py_lib.api.apikey import router as apikey_router
 app.include_router(apikey_router)
 ```
 
-提供以下接口（前缀 `/api/v1`，默认复用本地 `access_token` Cookie / Bearer 鉴权）：
+提供以下接口（前缀 `/api/v1`，默认要求管理员本地 `access_token` Cookie / Bearer 鉴权：账号须在 `ADMIN_PERMISSION_LIST` 中，非管理员返回 403 `API.Access.Denied`）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -211,7 +212,7 @@ app.include_router(apikey_router)
 | `GET` | `/apikey/{key_id}` | 查看单个 API Key 元信息 |
 | `POST` | `/apikey/{key_id}/revoke` | 撤销 API Key |
 
-如果业务项目使用自己的登录态，可以在创建路由时注入账户解析依赖：
+如果业务项目使用自己的登录态，可以在创建路由时注入账户解析依赖（自定义依赖需自行校验管理员身份）：
 
 ```python
 from fcw_py_lib.api.apikey import create_apikey_router
@@ -279,7 +280,7 @@ from fcw_py_lib.api.webhook import router as webhook_router
 app.include_router(webhook_router)
 ```
 
-提供以下接口（前缀 `/api/v1`，默认复用本地 `access_token` Cookie / Bearer 鉴权）：
+提供以下接口（前缀 `/api/v1`，默认要求管理员本地 `access_token` Cookie / Bearer 鉴权：账号须在 `ADMIN_PERMISSION_LIST` 中，非管理员返回 403 `API.Access.Denied`）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -292,7 +293,7 @@ app.include_router(webhook_router)
 | `GET` | `/webhook/{webhook_id}/deliveries` | 查看最近投递记录，支持 `limit`（1-200） |
 | `POST` | `/webhook/{webhook_id}/test` | 发送 `webhook.test` 测试事件 |
 
-自定义账户解析依赖：
+自定义账户解析依赖（自定义依赖需自行校验管理员身份）：
 
 ```python
 from fcw_py_lib.api.webhook import create_webhook_router
@@ -411,7 +412,7 @@ resolve_region_prefix("火星市")  # None
 - SSO/OIDC：`SSO_URL`、`REDIRECT_URL`、`CALLBACK_URL`、`OIDC_ISSUER`、`OIDC_SCOPE`、`OIDC_INTROSPECT_CACHE_TTL`
 - API Key：`API_KEY_APP_NAME`（可选，未设置时使用 `CLIENT_ID`）
 - Webhook：`WEBHOOK_TIMEOUT`、`WEBHOOK_MAX_ATTEMPTS`、`WEBHOOK_RETRY_BACKOFF`、`WEBHOOK_SIGNATURE_TOLERANCE`、`WEBHOOK_ALLOWED_DOMAINS`（可选，逗号分隔的域名后缀白名单）
-- 管理：`ADMIN_PERMISSION_LIST`
+- 管理：`ADMIN_PERMISSION_LIST`（API Key / Webhook 管理接口要求账号在此名单中）
 - COS：`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`、`COS_URL` 等
 
 `fcw_py_lib.settings` 不会在导入时强制校验，建议在应用启动阶段调用：

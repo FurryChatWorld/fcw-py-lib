@@ -2,6 +2,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from fcw_py_lib.api import apikey as apikey_api
 from fcw_py_lib.api import webhook as webhook_api
 from fcw_py_lib.api_response import ApiResponse
 
@@ -114,7 +115,7 @@ def fake_service(monkeypatch):
 def client(fake_service):
     app = FastAPI()
     app.include_router(webhook_api.router)
-    app.dependency_overrides[webhook_api.get_current_account] = lambda: "alice"
+    app.dependency_overrides[webhook_api.get_current_admin_account] = lambda: "alice"
     return TestClient(app), fake_service
 
 
@@ -234,6 +235,36 @@ def test_test_webhook_endpoint(client):
     assert body["status"] is True
     assert body["delivery"]["event"] == "webhook.test"
     assert fake.calls[0] == ("test", "alice", 12)
+
+
+class _FakeJwtService:
+    def __init__(self, account):
+        self.account = account
+
+    def verify_token_service(self, token):
+        if token != "good-token":
+            return ApiResponse.error("Token.Verify.ErrorAccount", "Token 验证失败", code=401)
+        return ApiResponse.success(
+            "Token 验证成功",
+            {"status": True, "account": self.account, "outTime": 900},
+        )
+
+
+def test_default_management_requires_admin(monkeypatch, fake_service):
+    app = FastAPI()
+    app.include_router(webhook_api.router)
+    test_client = TestClient(app)
+
+    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService("alice"))
+    response = test_client.get("/api/v1/webhook", headers={"Authorization": "Bearer good-token"})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "API.Access.Denied"
+    assert fake_service.calls == []
+
+    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService("admin"))
+    response = test_client.get("/api/v1/webhook", headers={"Authorization": "Bearer good-token"})
+    assert response.status_code == 200
+    assert fake_service.calls[0] == ("list", "admin")
 
 
 def test_custom_owner_dependency(monkeypatch):

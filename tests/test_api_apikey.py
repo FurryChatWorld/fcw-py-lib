@@ -90,7 +90,7 @@ def fake_service(monkeypatch):
 def client(fake_service):
     app = FastAPI()
     app.include_router(apikey_api.router)
-    app.dependency_overrides[apikey_api.get_current_account] = lambda: "alice"
+    app.dependency_overrides[apikey_api.get_current_admin_account] = lambda: "alice"
     return TestClient(app), fake_service
 
 
@@ -144,7 +144,7 @@ def test_revoke_api_key(client):
 
 
 def test_current_account_from_cookie(monkeypatch, fake_service):
-    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService())
+    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService(account="admin"))
     app = FastAPI()
     app.include_router(apikey_api.router)
     test_client = TestClient(app)
@@ -152,11 +152,35 @@ def test_current_account_from_cookie(monkeypatch, fake_service):
     test_client.cookies.set(ACCESS_TOKEN_COOKIE, "good-token")
     response = test_client.get("/api/v1/apikey")
     assert response.status_code == 200
-    assert fake_service.calls[0] == ("list", "alice")
+    assert fake_service.calls[0] == ("list", "admin")
 
 
 def test_current_account_from_bearer_header(monkeypatch, fake_service):
+    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService(account="admin"))
+    app = FastAPI()
+    app.include_router(apikey_api.router)
+    test_client = TestClient(app)
+
+    response = test_client.get("/api/v1/apikey", headers={"Authorization": "Bearer good-token"})
+    assert response.status_code == 200
+    assert fake_service.calls[0] == ("list", "admin")
+
+
+def test_current_admin_rejects_non_admin(monkeypatch, fake_service):
+    monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService(account="alice"))
+    app = FastAPI()
+    app.include_router(apikey_api.router)
+    test_client = TestClient(app)
+
+    response = test_client.get("/api/v1/apikey", headers={"Authorization": "Bearer good-token"})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "API.Access.Denied"
+    assert fake_service.calls == []
+
+
+def test_current_admin_honors_admin_list(monkeypatch, fake_service):
     monkeypatch.setattr(apikey_api, "jwt_service", _FakeJwtService(account="bob"))
+    monkeypatch.setattr(apikey_api.settings, "ADMIN_PERMISSION_LIST", ["admin", "bob"])
     app = FastAPI()
     app.include_router(apikey_api.router)
     test_client = TestClient(app)
