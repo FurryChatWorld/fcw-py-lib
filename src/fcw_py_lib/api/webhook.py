@@ -2,7 +2,7 @@ from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from ..api_doc_responses import INTERNAL_ERROR, TOKEN_ERRORS
+from ..api_doc_responses import AUTH_ERRORS, INTERNAL_ERROR
 from ..api_response import ApiResponse
 from ..models import (
     ApiErrorResponse,
@@ -18,21 +18,22 @@ from ..models import (
     WebhookUpdateResponse,
 )
 from ._services import webhook_service
-from .apikey import get_current_account
+from .apikey import get_current_account, get_current_admin_account
 
 response = ApiResponse
 NOT_FOUND_DESCRIPTION = "Webhook 不存在或不属于当前账户（Webhook.NotFound / Token.Verify.NotFound）"
 
 
 def create_webhook_router(
-    owner_dependency: Callable = get_current_account,
+    owner_dependency: Callable = get_current_admin_account,
     prefix: str = "/api/v1",
     tags: Optional[list[str]] = None,
 ) -> APIRouter:
     """创建 Webhook 管理路由。
 
-    管理接口默认复用本地 access_token 鉴权；其他项目可通过
-    ``owner_dependency`` 注入自己的当前账户解析函数。
+    管理接口默认要求管理员登录态：本地 access_token（Cookie / Bearer）对应的
+    账号须在 ``ADMIN_PERMISSION_LIST`` 中，非管理员返回 403 ``API.Access.Denied``。
+    其他项目可通过 ``owner_dependency`` 注入自己的管理员账户解析函数。
     """
     router = APIRouter(prefix=prefix, tags=tags or ["webhook"])
 
@@ -47,12 +48,13 @@ def create_webhook_router(
             "- 投递请求使用 `X-FCW-Signature`（HMAC-SHA256）签名\n\n"
             "返回 data：Webhook 元信息 + 仅返回一次的 `secret`。\n\n"
             "**业务错误码**：`Webhook.Create.Error`(400)、"
-            "`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、"
+            "`Internal Server Error`(500)"
         ),
         response_model=WebhookCreateResponse,
         responses={
             400: {"model": ApiErrorResponse, "description": "创建 Webhook 失败（Webhook.Create.Error）"},
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -65,11 +67,12 @@ def create_webhook_router(
         description=(
             "列出当前账户下的全部 Webhook 订阅元信息，不返回签名密钥。\n\n"
             "返回 data：Webhook 元信息数组。\n\n"
-            "**业务错误码**：`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "**业务错误码**：`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、"
+            "`Internal Server Error`(500)"
         ),
         response_model=WebhookListResponse,
         responses={
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -83,7 +86,7 @@ def create_webhook_router(
             "查询当前账户下指定的 Webhook 订阅元信息，不返回签名密钥。\n\n"
             "返回 data：Webhook 元信息。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Token.Verify.*`(401/404)、"
-            "`Internal Server Error`(500)"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookInfoResponse,
         responses={
@@ -91,7 +94,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -106,7 +109,7 @@ def create_webhook_router(
             "未传字段保持不变。\n\n"
             "返回 data：更新后的 Webhook 元信息（不含签名密钥）。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Webhook.Update.Error`(500)、"
-            "`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookUpdateResponse,
         responses={
@@ -114,7 +117,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -132,7 +135,7 @@ def create_webhook_router(
             "删除当前账户下指定的 Webhook 及其投递记录。\n\n"
             "返回 data：`status`（是否删除成功）。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Token.Verify.*`(401/404)、"
-            "`Internal Server Error`(500)"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookDeleteResponse,
         responses={
@@ -140,7 +143,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -155,7 +158,7 @@ def create_webhook_router(
             "新密钥仅在本次响应返回。\n\n"
             "返回 data：`webhook_id` 与新的 `secret`。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Token.Verify.*`(401/404)、"
-            "`Internal Server Error`(500)"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookRotateSecretResponse,
         responses={
@@ -163,7 +166,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -177,7 +180,7 @@ def create_webhook_router(
             "按时间倒序返回当前账户下指定 Webhook 的最近投递记录。\n\n"
             "返回 data：投递记录数组。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Token.Verify.*`(401/404)、"
-            "`Internal Server Error`(500)"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookDeliveryListResponse,
         responses={
@@ -185,7 +188,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -204,7 +207,7 @@ def create_webhook_router(
             "并记录本次投递结果；即使投递失败，接口本身仍返回 200 与 `status=false`。\n\n"
             "返回 data：`status`（是否投递成功）与本次 `delivery` 投递记录。\n\n"
             "**业务错误码**：`Webhook.NotFound`(404)、`Webhook.Test.Error`(500)、"
-            "`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=WebhookTestResponse,
         responses={
@@ -212,7 +215,7 @@ def create_webhook_router(
                 "model": ApiErrorResponse,
                 "description": NOT_FOUND_DESCRIPTION,
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )

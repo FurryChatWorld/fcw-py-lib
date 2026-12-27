@@ -1,8 +1,10 @@
 from typing import Callable, Iterable, Optional
 
+import loguru
 from fastapi import APIRouter, Depends, Request, status
 
-from ..api_doc_responses import INTERNAL_ERROR, TOKEN_ERRORS
+from .. import settings
+from ..api_doc_responses import AUTH_ERRORS, INTERNAL_ERROR
 from ..api_response import ApiResponse
 from ..models import (
     ApiErrorResponse,
@@ -47,6 +49,20 @@ def get_current_account(request: Request) -> str:
     return account
 
 
+def get_current_admin_account(request: Request) -> str:
+    """管理接口默认账户解析：校验本地 access_token，且账号须在 ADMIN_PERMISSION_LIST 中。"""
+    account = get_current_account(request)
+    if account not in settings.ADMIN_PERMISSION_LIST:
+        loguru.logger.warning(f"[get_current_admin_account] 非管理员访问管理接口: account={account}")
+        return response.error(
+            "API.Access.Denied",
+            "无权访问此接口",
+            code=status.HTTP_403_FORBIDDEN,
+            data={"status": False},
+        )
+    return account
+
+
 def _extract_api_key(request: Request, header_name: str) -> Optional[str]:
     raw = request.headers.get(header_name)
     if header_name.lower() == "authorization":
@@ -86,14 +102,15 @@ def create_api_key_dependency(
 
 
 def create_apikey_router(
-    owner_dependency: Callable = get_current_account,
+    owner_dependency: Callable = get_current_admin_account,
     prefix: str = "/api/v1",
     tags: Optional[list[str]] = None,
 ) -> APIRouter:
     """创建 API Key 管理路由。
 
-    管理接口默认复用本地 access_token 鉴权；其他项目可通过
-    ``owner_dependency`` 注入自己的当前账户解析函数。
+    管理接口默认要求管理员登录态：本地 access_token（Cookie / Bearer）对应的
+    账号须在 ``ADMIN_PERMISSION_LIST`` 中，非管理员返回 403 ``API.Access.Denied``。
+    其他项目可通过 ``owner_dependency`` 注入自己的管理员账户解析函数。
     """
     router = APIRouter(prefix=prefix, tags=tags or ["apikey"])
 
@@ -110,12 +127,13 @@ def create_apikey_router(
             "- 仅需在请求体中传 `name`，`description` / `scopes` / `expires_in` 可选\n\n"
             "返回 data：API Key 元信息 + 仅返回一次的完整 `key`。\n\n"
             "**业务错误码**：`ApiKey.Create.Error`(400)、"
-            "`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、"
+            "`Internal Server Error`(500)"
         ),
         response_model=ApiKeyCreateResponse,
         responses={
             400: {"model": ApiErrorResponse, "description": "API Key 创建失败（ApiKey.Create.Error）"},
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -128,11 +146,12 @@ def create_apikey_router(
         description=(
             "列出当前账户下的全部 API Key 元信息，不返回明文 key。\n\n"
             "返回 data：API Key 元信息数组。\n\n"
-            "**业务错误码**：`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "**业务错误码**：`Token.Verify.*`(401/404)、`API.Access.Denied`(403)、"
+            "`Internal Server Error`(500)"
         ),
         response_model=ApiKeyListResponse,
         responses={
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -145,7 +164,8 @@ def create_apikey_router(
         description=(
             "查询当前账户下指定的 API Key 元信息，不返回明文 key。\n\n"
             "返回 data：API Key 元信息。\n\n"
-            "**业务错误码**：`ApiKey.NotFound`(404)、`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "**业务错误码**：`ApiKey.NotFound`(404)、`Token.Verify.*`(401/404)、"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=ApiKeyInfoResponse,
         responses={
@@ -153,7 +173,7 @@ def create_apikey_router(
                 "model": ApiErrorResponse,
                 "description": "API Key 不存在或不属于当前账户（ApiKey.NotFound / Token.Verify.NotFound）",
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -166,7 +186,8 @@ def create_apikey_router(
         description=(
             "撤销当前账户下指定的 API Key，撤销后该 Key 不再通过鉴权。\n\n"
             "返回 data：`status`（是否撤销成功）。\n\n"
-            "**业务错误码**：`ApiKey.NotFound`(404)、`Token.Verify.*`(401/404)、`Internal Server Error`(500)"
+            "**业务错误码**：`ApiKey.NotFound`(404)、`Token.Verify.*`(401/404)、"
+            "`API.Access.Denied`(403)、`Internal Server Error`(500)"
         ),
         response_model=ApiKeyRevokeResponse,
         responses={
@@ -174,7 +195,7 @@ def create_apikey_router(
                 "model": ApiErrorResponse,
                 "description": "API Key 不存在或不属于当前账户（ApiKey.NotFound / Token.Verify.NotFound）",
             },
-            **TOKEN_ERRORS,
+            **AUTH_ERRORS,
             **INTERNAL_ERROR,
         },
     )
@@ -191,6 +212,7 @@ __all__ = [
     "create_api_key_dependency",
     "create_apikey_router",
     "get_current_account",
+    "get_current_admin_account",
     "require_api_key",
     "router",
 ]

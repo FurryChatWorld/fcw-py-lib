@@ -4,6 +4,32 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。版本按倒序排列，最新版本在最上方；每个版本的条目分为「新增」「变更」「修复」「安全」四组。若包含破坏性变更，会在对应版本最上方单独成段，写明影响范围、需要同步修改的调用方、升级步骤与回滚方式。
 
+## [0.6.1] - 2026-12-27
+
+### 破坏性变更
+
+#### API Key / Webhook 管理接口要求管理员身份
+
+- **影响范围**：`/api/v1/apikey*` 与 `/api/v1/webhook*` 管理接口默认鉴权从“任意有效登录态”收紧为“管理员登录态”：本地 `access_token`（Cookie 或 `Authorization: Bearer`）对应账号必须在 `ADMIN_PERMISSION_LIST` 中，非管理员请求返回 `403 API.Access.Denied`；未携带、无效、过期令牌的错误行为保持不变。显式传入自定义 `owner_dependency` 的路由仍由调用方自定义依赖负责鉴权。
+- **需要同步修改的调用方**：使用默认路由并以普通用户令牌调用 API Key / Webhook 管理接口的前端、脚本或其他后端需改用管理员账号令牌；部署配置需确保 `ADMIN_PERMISSION_LIST` 包含允许管理 API Key / Webhook 的账号。自定义 `owner_dependency` 的调用方无需修改接口路径，但需确认自定义依赖已校验管理员身份。
+- **升级步骤**：升级依赖至 `v0.6.1` 并重新同步锁文件；检查并配置 `ADMIN_PERMISSION_LIST` 环境变量；使用管理员账号验证管理接口返回 200，使用普通账号验证返回 403；如使用自定义 `owner_dependency`，确认其包含管理员校验。
+- **回滚方式**：回退依赖版本至 `v0.6.0` 并重新同步锁文件即可恢复旧行为；本次无数据库结构或数据变更。
+
+### 变更
+
+- `fcw_py_lib.api.apikey` 新增 `get_current_admin_account`：在本地 `access_token` 校验通过后继续校验账号位于 `ADMIN_PERMISSION_LIST`，否则返回 403 `API.Access.Denied`；`create_apikey_router` 与 `create_webhook_router` 的默认 `owner_dependency` 切换为该依赖，`get_current_account` 保留以兼容显式引用。
+- API Key 与 Webhook 管理接口的 OpenAPI 响应文档补充 403 `API.Access.Denied`，错误码说明同步更新。
+- 项目版本号同步至 `0.6.1`（`pyproject.toml` / `src/fcw_py_lib/__init__.py` / `uv.lock` / `README.md`），并将 `README.md` 安装示例 tag 同步至 `v0.6.1`。
+- 更新 `README.md`：说明 API Key / Webhook 管理接口默认要求管理员登录态，以及自定义 `owner_dependency` 需自行校验管理员身份。
+
+### 修复
+
+- 修复 API Key 与 Webhook 管理接口仅校验登录态、未校验管理员身份的问题，`tests/test_api_apikey.py` 与 `tests/test_api_webhook.py` 补充管理员放行、普通用户 403、缺失/无效令牌 401 与动态管理员名单测试。
+
+### 安全
+
+- API Key / Webhook 管理接口收紧为管理员身份鉴权，非 `ADMIN_PERMISSION_LIST` 账号无法再管理 API Key 与 Webhook 订阅。
+
 ## [0.6.0] - 2026-12-26
 
 ### 新增
